@@ -1,0 +1,598 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 AtomGradient. All rights reserved.
+
+import ChronosInferKit
+import ChronosKit
+import ChronosLearnKit
+import Foundation
+
+public struct RelayImportReport: Sendable, Equatable {
+    public let generationId: Int32
+    public let hotBytes: UInt64
+    public let coldBytes: UInt64
+    public let hotSha256: String
+    public let coldSha256: String
+    public let upgradedPlaneA2Count: Int32
+    public let remainingPlaneA1Count: Int32
+}
+
+/// Cross-platform (`iOS 18+` & `macOS 14+`) Sovereign Portable Bundle Receiver & Spatial Q&A Engine.
+///
+/// Powered 100% by public `ChronosKit v0.6.16` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
+/// - Provisions a zero-raw-key `chrpk1_<43-char-base64url>` X25519 device identity;
+/// - Imports X25519+AEAD Portable Bundles exported by Rokid Glasses (`chronos_learn_export_portable_bundle`);
+/// - Performs lazy `Plane A1 -> Plane A2` manifold rehydration (`replayReembed` via `.v9rk` + `captureDualHidden`)
+///   so zero-LLM wearable observations project directly into the local LLM's shared `Z_256` manifold;
+/// - Serializes all Apple Metal GPU operations under a single-flight `computeLock`.
+public final class RelayReceiverEngine: @unchecked Sendable {
+    public let stateDirURL: URL
+    public let keystoreDirURL: URL?
+    public let modelIdOrPath: String
+    public let cacheDir: String?
+    public let stagingDir: String?
+    public let preferMetal: Bool
+    public let maxSeqTokens: Int32
+
+    private let computeLock = NSRecursiveLock()
+    private var brain: ChronosBrain?
+    private var loadedGeneration: Int32 = 0
+    private var loadedHotSha256: String = ""
+    private var loadedColdSha256: String = ""
+    private var lastReembeddedTotal: Int = 0
+    private var needsPlaneA2Rehydration: Bool = false
+    private var isClosed: Bool = false
+
+    public init(
+        stateDirURL: URL,
+        keystoreDirURL: URL? = nil,
+        modelIdOrPath: String = ChronosModelLoader.defaultLLMModelId,
+        cacheDir: String? = nil,
+        stagingDir: String? = nil,
+        preferMetal: Bool = true,
+        maxSeqTokens: Int32 = 2048
+    ) throws {
+        self.stateDirURL = stateDirURL
+        self.keystoreDirURL = keystoreDirURL
+        self.modelIdOrPath = modelIdOrPath
+        self.cacheDir = cacheDir
+        self.stagingDir = stagingDir
+        self.preferMetal = preferMetal
+        self.maxSeqTokens = maxSeqTokens
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
+        if let ks = keystoreDirURL {
+            try fm.createDirectory(at: ks, withIntermediateDirectories: true)
+        }
+        if ChronosMemory.hasPersistedGeneration(in: stateDirURL.path) {
+            try restoreMetadataWithoutLoadingLLM()
+        }
+    }
+
+    deinit {
+        close()
+    }
+
+    public func close() {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+        if isClosed { return }
+        isClosed = true
+        brain?.close()
+        brain = nil
+    }
+
+    public var currentGeneration: Int32 {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+        return loadedGeneration
+    }
+
+    public var currentDigests: (hotSha256: String, coldSha256: String) {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+        return (loadedHotSha256, loadedColdSha256)
+    }
+
+    /// Gets or creates this receiver's sovereign `chrpk1_<43-char-base64url>` X25519 public key token.
+    public func devicePublicKey() throws -> String {
+        try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
+    }
+
+    public static func devicePublicKey(keystoreDirURL: URL? = nil) throws -> String {
+        try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
+    }
+
+    /// Imports an X25519-wrapped Portable Bundle from Rokid Glasses into `stateDirURL`.
+    /// Fails closed (`-403`) if sealed to a different `chrpk1_` device or if tampered in transit.
+    @discardableResult
+    public func importPortableBundle(
+        from bundleURL: URL,
+        eagerRehydrateIfModelLoaded: Bool = true
+    ) throws -> RelayImportReport {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+
+        // Release any open brain handle on stateDir before overwriting generation files atomically.
+        let hadOpenBrain = (brain != nil)
+        if let existing = brain {
+            existing.close()
+            brain = nil
+        }
+
+        let receipt = try ChronosBrain.importBundle(
+            from: bundleURL,
+            stateDir: stateDirURL,
+            keystoreDir: keystoreDirURL
+        )
+        guard receipt.generationId >= loadedGeneration else {
+            throw RokidRelayError.cryptoFailure(
+                code: -409,
+                message: "Rejected stale portable bundle generation \(receipt.generationId) < \(loadedGeneration)"
+            )
+        }
+
+        loadedGeneration = receipt.generationId
+        loadedHotSha256 = receipt.hotSha256
+        loadedColdSha256 = receipt.coldSha256
+        needsPlaneA2Rehydration = true
+
+        var upgraded: Int32 = 0
+        var remaining: Int32 = -1
+        if hadOpenBrain && eagerRehydrateIfModelLoaded {
+            let activeBrain = try ensureBrainLoadedLocked()
+            let reembed = try rehydratePlaneA1ToA2Locked(activeBrain)
+            upgraded = reembed.upgraded
+            remaining = reembed.remaining
+        }
+
+        return RelayImportReport(
+            generationId: receipt.generationId,
+            hotBytes: receipt.hotBytes,
+            coldBytes: receipt.coldBytes,
+            hotSha256: receipt.hotSha256,
+            coldSha256: receipt.coldSha256,
+            upgradedPlaneA2Count: upgraded,
+            remainingPlaneA1Count: remaining
+        )
+    }
+
+    /// Explicitly loads the local LLM + `.v9rk` manifold bridge and upgrades any `Plane A1` wearable records to `Plane A2`.
+    @discardableResult
+    public func prepareModelAndRehydrate() throws -> (upgraded: Int32, remaining: Int32) {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+        let activeBrain = try ensureBrainLoadedLocked()
+        return try rehydratePlaneA1ToA2Locked(activeBrain)
+    }
+
+    /// Answers a spatial memory query across all 4 `RokidViewScope` modes with timezone-aware timestamps.
+    public func ask(
+        _ rawQuestion: String,
+        scope: RokidViewScope = .free,
+        interval: DateInterval? = nil,
+        now: Date = Date(),
+        timeZone: TimeZone = .current,
+        maxNewTokens: Int32 = 192
+    ) throws -> RokidSpatialAnswer {
+        let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else {
+            throw RokidRelayError.invalidArgument("Question must not be empty")
+        }
+
+        computeLock.lock()
+        defer { computeLock.unlock() }
+
+        let activeBrain = try ensureBrainLoadedLocked()
+        if needsPlaneA2Rehydration {
+            _ = try rehydratePlaneA1ToA2Locked(activeBrain)
+        }
+
+        switch scope {
+        case .free:
+            let ans = try activeBrain.ask(
+                question,
+                maxNewTokens: maxNewTokens,
+                routeMode: .auto,
+                maxSlots: 4,
+                allowMemoReuse: true
+            )
+            let localizedCapsule = Self.localizeUTCTimestamps(in: ans.capsule, timeZone: timeZone)
+            return RokidSpatialAnswer(
+                answer: ans.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                display_capsule: localizedCapsule,
+                routed_slot_count: Int(ans.routedSlotCount),
+                generated_tokens: Int(ans.inferOutput.generatedTokens),
+                finish_reason: ans.inferOutput.finishReason,
+                tool_name: ans.zeroGateActive ? "split_prefill_zero_gate" : "chronos_manifold_route_v2",
+                matched_count: Int(ans.routedSlotCount),
+                timeZoneIdentifier: timeZone.identifier,
+                zero_gate_active: ans.zeroGateActive,
+                reembedded_count: lastReembeddedTotal
+            )
+
+        case .current, .history, .interval:
+            let window: DateInterval
+            switch scope {
+            case .current:
+                window = DateInterval(start: now.addingTimeInterval(-5.0), end: now)
+            case .history:
+                window = DateInterval(start: now.addingTimeInterval(-3600.0), end: now)
+            case .interval:
+                guard let interval, interval.duration > 0, interval.start <= now else {
+                    throw RokidRelayError.invalidArgument("请选择有效的回看时段")
+                }
+                window = interval
+            case .free:
+                fatalError("unreachable")
+            }
+
+            let matching = try collectWindowObservationsLocked(
+                activeBrain,
+                source: RokidRelayConstants.glassesCameraSource,
+                window: window,
+                timeZone: timeZone
+            )
+            guard !matching.isEmpty else {
+                throw RokidRelayError.emptyTimeWindow("所选时间内没有可引用的眼镜观测")
+            }
+
+            let limitCount = (scope == .current) ? min(2, matching.count) : min(12, matching.count)
+            let selected = Array(matching.prefix(limitCount))
+            let capsuleLines = selected.enumerated().map { idx, item in
+                "[RECORD #\(idx + 1) | local_time=\(item.localTimeText) | locus=\(item.locus)] \(item.text)"
+            }
+            let capsule = capsuleLines.joined(separator: "\n")
+            let inferOut = try activeBrain.infer.answer(
+                question: question,
+                routedCapsule: capsule,
+                maxNewTokens: max(256, maxNewTokens),
+                allowMemoReuse: true
+            )
+            return RokidSpatialAnswer(
+                answer: inferOut.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                display_capsule: capsule,
+                routed_slot_count: selected.count,
+                generated_tokens: Int(inferOut.generatedTokens),
+                finish_reason: inferOut.finishReason,
+                tool_name: "chronos_bitemporal_window_v2",
+                matched_count: matching.count,
+                timeZoneIdentifier: timeZone.identifier,
+                zero_gate_active: false,
+                reembedded_count: lastReembeddedTotal
+            )
+        }
+    }
+
+    public func introspectJSON(limit: Int32 = 32, offset: Int32 = 0) throws -> String {
+        computeLock.lock()
+        defer { computeLock.unlock() }
+        if let activeBrain = brain {
+            return try activeBrain.introspect(includeCold: true, limit: limit, offset: offset)
+        }
+        let explicitKey = try resolveOwnerKeyFromCustomKeystoreIfPresent()
+        let session = try ChronosLearnSession(
+            ownerKey: explicitKey,
+            tier: .max,
+            stateDir: stateDirURL.path
+        )
+        defer { session.close() }
+        try session.configureColdPaging(enabled: true, maxLruPages: 32, resetCounters: false)
+        if ChronosMemory.hasPersistedGeneration(in: stateDirURL.path) {
+            _ = try session.loadGeneration(stateDir: stateDirURL.path, allowRollback: true)
+        }
+        return try session.introspect(includeCold: true, limit: limit, offset: offset)
+    }
+
+    // MARK: - Internal Helpers
+
+    private func restoreMetadataWithoutLoadingLLM() throws {
+        let explicitKey = try resolveOwnerKeyFromCustomKeystoreIfPresent()
+        let session = try ChronosLearnSession(
+            ownerKey: explicitKey,
+            tier: .max,
+            stateDir: stateDirURL.path
+        )
+        defer { session.close() }
+        try session.configureColdPaging(enabled: true, maxLruPages: 16, resetCounters: false)
+        let loaded = try session.loadGeneration(stateDir: stateDirURL.path, allowRollback: true)
+        loadedGeneration = loaded.generationId
+        loadedHotSha256 = loaded.hotSha256
+        loadedColdSha256 = loaded.coldSha256
+        needsPlaneA2Rehydration = true
+    }
+
+    private func resolveOwnerKeyFromCustomKeystoreIfPresent() throws -> String? {
+        guard let ksDir = keystoreDirURL else {
+            return nil
+        }
+        let vaultURL = stateDirURL.appendingPathComponent("vault.json")
+        guard FileManager.default.fileExists(atPath: vaultURL.path) else {
+            return nil
+        }
+        let data = try Data(contentsOf: vaultURL)
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let vaultId = obj["vault_id"] as? String,
+              !vaultId.isEmpty else {
+            throw RokidRelayError.cryptoFailure(code: -403, message: "Malformed vault.json in receiver stateDir")
+        }
+        let keyFile = ksDir.appendingPathComponent("\(vaultId).key")
+        guard FileManager.default.fileExists(atPath: keyFile.path) else {
+            throw RokidRelayError.cryptoFailure(
+                code: -403,
+                message: "Vault key \(vaultId) not found in receiver keystore"
+            )
+        }
+        let secret = try String(contentsOf: keyFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !secret.isEmpty else {
+            throw RokidRelayError.cryptoFailure(code: -403, message: "Empty vault key in receiver keystore")
+        }
+        return secret
+    }
+
+    private struct ResolvedModelPaths {
+        let modelDir: String
+        let v9rkPath: String?
+        let v9ekPath: String?
+    }
+
+    private func resolveLocalOrPretrainedModel() throws -> ResolvedModelPaths {
+        let fm = FileManager.default
+        let slug = modelIdOrPath.split(separator: "/").last.map(String.init) ?? modelIdOrPath
+
+        var roots: [URL] = []
+        for explicit in [stagingDir, cacheDir] {
+            if let s = explicit?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                roots.append(URL(fileURLWithPath: (s as NSString).expandingTildeInPath, isDirectory: true))
+            }
+        }
+        let cwd = fm.currentDirectoryPath
+        if !cwd.isEmpty && cwd != "/" {
+            roots.append(URL(fileURLWithPath: cwd, isDirectory: true).appendingPathComponent(".models", isDirectory: true))
+        }
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            roots.append(docs)
+            roots.append(docs.appendingPathComponent("models", isDirectory: true))
+        }
+        let home = NSHomeDirectory()
+        roots.append(URL(fileURLWithPath: "\(home)/.cache/chronos/models", isDirectory: true))
+
+        let directURL = URL(fileURLWithPath: (modelIdOrPath as NSString).expandingTildeInPath)
+        var candidates: [URL] = [directURL]
+        for root in roots {
+            candidates.append(root.appendingPathComponent(slug, isDirectory: true))
+            let altSlug = slug.replacingOccurrences(of: "-Chronos-", with: "-")
+            if altSlug != slug {
+                candidates.append(root.appendingPathComponent(altSlug, isDirectory: true))
+            }
+        }
+
+        for dir in candidates {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue,
+                  fm.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
+                continue
+            }
+            let realDir = dir.resolvingSymlinksInPath()
+            let v9rkURL = dir.appendingPathComponent(ChronosModelLoader.defaultV9rkFilename)
+            let v9rk = fm.fileExists(atPath: v9rkURL.path) ? v9rkURL.resolvingSymlinksInPath().path : nil
+
+            var v9ek: String? = nil
+            for ekCand in [
+                dir.appendingPathComponent(ChronosModelLoader.defaultV9ekFilename),
+                dir.deletingLastPathComponent().appendingPathComponent(ChronosModelLoader.defaultV9ekFilename),
+            ] where fm.fileExists(atPath: ekCand.path) {
+                v9ek = ekCand.resolvingSymlinksInPath().path
+                break
+            }
+            return ResolvedModelPaths(modelDir: realDir.path, v9rkPath: v9rk, v9ekPath: v9ek)
+        }
+
+        let resolved = try ChronosModelLoader.resolvePretrained(
+            modelId: modelIdOrPath,
+            stagingDir: stagingDir,
+            cacheDir: cacheDir
+        )
+        return ResolvedModelPaths(
+            modelDir: resolved.weightsPath,
+            v9rkPath: resolved.v9rkPath,
+            v9ekPath: resolved.v9ekPath
+        )
+    }
+
+    private func ensureBrainLoadedLocked() throws -> ChronosBrain {
+        if let existing = brain {
+            return existing
+        }
+        let paths = try resolveLocalOrPretrainedModel()
+        let explicitKey = try resolveOwnerKeyFromCustomKeystoreIfPresent()
+        let opened = try ChronosBrain(
+            modelPath: paths.modelDir,
+            v9rkPath: paths.v9rkPath,
+            v9ekPath: paths.v9ekPath,
+            stateDir: stateDirURL.path,
+            ownerKey: explicitKey,
+            tier: .max,
+            capsuleFormat: .structuredAntiBleed,
+            maxSeqTokens: maxSeqTokens,
+            preferMetal: preferMetal,
+            autoSave: false,
+            enableSplitPrefill: true
+        )
+        // Configure explicit deterministic greedy decoding for factual spatial recall.
+        try? opened.infer.configureSampling(
+            temperature: 0.0,
+            topP: 1.0,
+            topK: 1,
+            repeatPenalty: 1.05,
+            disableThinking: true
+        )
+        brain = opened
+        return opened
+    }
+
+    private func rehydratePlaneA1ToA2Locked(_ activeBrain: ChronosBrain) throws -> (upgraded: Int32, remaining: Int32) {
+        let learnInfo = try activeBrain.learn.info()
+        let inferInfo = try activeBrain.infer.info()
+        guard learnInfo.hasV9rkBridge, inferInfo.hiddenSize > 0, learnInfo.v9rkDem == inferInfo.hiddenSize else {
+            needsPlaneA2Rehydration = false
+            return (0, 0)
+        }
+
+        var totalUpgraded: Int32 = 0
+        var lastRemaining: Int32 = 0
+        for _ in 0..<8 {
+            let out = try activeBrain.learn.replayReembed(
+                maxReembedRecords: 32,
+                callbackDVec: inferInfo.hiddenSize,
+                idlePhaseLevel: 1
+            ) { items, dVec in
+                let dim = Int(dVec)
+                var e0Batch = [Float](repeating: 0.0, count: items.count * dim)
+                var hmBatch = [Float](repeating: 0.0, count: items.count * dim)
+                for (idx, item) in items.enumerated() {
+                    let tap = try activeBrain.infer.captureDualHidden(text: item.text)
+                    e0Batch.replaceSubrange((idx * dim)..<((idx + 1) * dim), with: tap.e0.prefix(dim))
+                    hmBatch.replaceSubrange((idx * dim)..<((idx + 1) * dim), with: tap.hm.prefix(dim))
+                }
+                return (e0: e0Batch, hm: hmBatch)
+            }
+            let stepUpgraded = out.upgradedHotCount + out.upgradedColdCount
+            totalUpgraded += stepUpgraded
+            lastRemaining = out.remainingPlaneA1Count
+            if out.remainingPlaneA1Count == 0 || stepUpgraded == 0 {
+                break
+            }
+        }
+
+        if totalUpgraded > 0 {
+            let saved = try activeBrain.save(stateDir: stateDirURL.path)
+            loadedGeneration = saved.generationId
+            loadedHotSha256 = saved.hotSha256
+            loadedColdSha256 = saved.coldSha256
+            lastReembeddedTotal += Int(totalUpgraded)
+        }
+        needsPlaneA2Rehydration = (lastRemaining > 0)
+        return (totalUpgraded, lastRemaining)
+    }
+
+    private struct WindowObservation {
+        let observedDate: Date
+        let localTimeText: String
+        let locus: String
+        let text: String
+    }
+
+    private func collectWindowObservationsLocked(
+        _ activeBrain: ChronosBrain,
+        source: String,
+        window: DateInterval,
+        timeZone: TimeZone
+    ) throws -> [WindowObservation] {
+        var collected: [WindowObservation] = []
+        var seenOids = Set<String>()
+        var offset: Int32 = 0
+        let pageSize: Int32 = 64
+
+        let localFmt = DateFormatter()
+        localFmt.locale = Locale(identifier: "en_US_POSIX")
+        localFmt.timeZone = timeZone
+        localFmt.dateFormat = "yyyy-MM-dd HH:mm:ss zzz"
+
+        while true {
+            let json = try activeBrain.introspect(sourceFilter: source, includeCold: true, limit: pageSize, offset: offset)
+            guard let root = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+                  let page = root["memories_page"] as? [String: Any],
+                  let items = page["items"] as? [[String: Any]],
+                  !items.isEmpty else {
+                break
+            }
+
+            for row in items {
+                let rowSource = (row["source"] as? String) ?? ""
+                if !source.isEmpty && rowSource != source {
+                    continue
+                }
+                let oid = (row["origin_event_id"] as? String) ?? UUID().uuidString
+                if !seenOids.insert(oid).inserted {
+                    continue
+                }
+                let text = ((row["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty {
+                    continue
+                }
+                let rawTs = (row["observed_at_utc"] as? String)
+                    ?? (row["timestamp_utc"] as? String)
+                    ?? (row["valid_start"] as? String)
+                    ?? ""
+                guard let obsDate = Self.parseISO8601Date(rawTs) else {
+                    continue
+                }
+                let rawEnd = (row["valid_end"] as? String) ?? ""
+                let endDate = Self.parseISO8601Date(rawEnd) ?? obsDate
+                let effectiveEnd = max(obsDate, endDate)
+                let overlaps = (obsDate <= window.end) && (effectiveEnd >= window.start)
+                if overlaps {
+                    let locus = (row["spatial_locus"] as? String) ?? "scene:rokid_fov"
+                    collected.append(
+                        WindowObservation(
+                            observedDate: obsDate,
+                            localTimeText: localFmt.string(from: obsDate),
+                            locus: locus,
+                            text: text
+                        )
+                    )
+                }
+            }
+
+            if items.count < Int(pageSize) {
+                break
+            }
+            offset += Int32(items.count)
+        }
+
+        collected.sort { $0.observedDate > $1.observedDate }
+        return collected
+    }
+
+    private static func parseISO8601Date(_ raw: String) -> Date? {
+        if raw.isEmpty || raw == "INF" || raw == "+INF" {
+            return nil
+        }
+        let f1 = ISO8601DateFormatter()
+        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f1.date(from: raw) {
+            return d
+        }
+        let f2 = ISO8601DateFormatter()
+        f2.formatOptions = [.withInternetDateTime]
+        return f2.date(from: raw)
+    }
+
+    private static func localizeUTCTimestamps(in text: String, timeZone: TimeZone) -> String {
+        guard !text.isEmpty else { return text }
+        let pattern = #"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return text
+        }
+        let localFmt = DateFormatter()
+        localFmt.locale = Locale(identifier: "en_US_POSIX")
+        localFmt.timeZone = timeZone
+        localFmt.dateFormat = "yyyy-MM-dd HH:mm:ss zzz"
+
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        if matches.isEmpty { return text }
+
+        var output = text
+        for match in matches.reversed() {
+            let token = ns.substring(with: match.range)
+            if let date = parseISO8601Date(token),
+               let swiftRange = Range(match.range, in: output) {
+                output.replaceSubrange(swiftRange, with: "\(localFmt.string(from: date)) (\(token))")
+            }
+        }
+        return output
+    }
+}

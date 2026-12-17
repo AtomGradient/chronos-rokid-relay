@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 AtomGradient. All rights reserved.
+
+#if os(iOS)
+#if canImport(RokidRelayCore)
+import RokidRelayCore
+#endif
+import Foundation
+
+enum PeerFailure: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        if case .message(let s) = self { return s }
+        return nil
+    }
+}
+
+enum PeerIdentityStore {
+    static var documentsDir: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    static var appSupportDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
+    static var keystoreDir: URL {
+        appSupportDir.appendingPathComponent("ChronosKeystore", isDirectory: true)
+    }
+
+    static var publicKeyFileURL: URL {
+        documentsDir.appendingPathComponent("receiver.chrpk")
+    }
+
+    /// Provisions or loads the iPhone's sovereign `chrpk1_<43-char-base64url>` X25519 identity
+    /// under `ApplicationSupport/ChronosKeystore` (protected until first unlock & excluded from cloud backups)
+    /// and publishes only the public token to `Documents/receiver.chrpk` for USB pairing with Rokid Glass3.
+    static func ensureDevicePublicKey() throws -> String {
+        let fm = FileManager.default
+        var ksDir = keystoreDir
+        try fm.createDirectory(
+            at: ksDir,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try ksDir.setResourceValues(values)
+
+        let token = try RelayReceiverEngine.devicePublicKey(keystoreDirURL: ksDir)
+        guard RokidRelayCrypto.isValidDevicePubkeyToken(token) else {
+            throw PeerFailure.message("生成的本机 X25519 公钥令牌格式无效")
+        }
+        try Data((token + "\n").utf8).write(
+            to: publicKeyFileURL,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
+        return token
+    }
+}
+#endif

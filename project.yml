@@ -1,0 +1,48 @@
+name: ChronosRokidRelay
+options:
+  bundleIdPrefix: com.atomgradient
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+
+packages:
+  ChronosAppleSDK:
+    url: https://github.com/AtomGradient/chronos-kit.git
+    from: "0.6.16"
+
+schemes:
+  RokidPeer:
+    build:
+      targets:
+        RokidPeer: all
+    run:
+      config: Release
+
+targets:
+  RokidPeer:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/RokidRelayCore
+      - path: ios/Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.atomgradient.rokidpeer
+        PRODUCT_NAME: RokidPeer
+        MARKETING_VERSION: "0.6.16"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        INFOPLIST_FILE: ios/Info.plist
+        SWIFT_VERSION: "5.9"
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+    dependencies:
+      - package: ChronosAppleSDK
+        product: ChronosKit
+      - package: ChronosAppleSDK
+        product: ChronosLearnKit
+      - package: ChronosAppleSDK
+        product: ChronosInferKit
+      - sdk: CoreBluetooth.framework
+      - sdk: CryptoKit.framework
+      - sdk: Security.framework
+      - sdk: SwiftUI.framework

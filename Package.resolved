@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "chronos-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AtomGradient/chronos-kit.git",
+      "state" : {
+        "revision" : "5e24715f55be929a681fc5049cb12708c040ed15",
+        "version" : "0.6.16"
+      }
+    }
+  ],
+  "version" : 2
+}

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.atomgradient.rokidvision.test">
+    <application android:label="视野记忆验证" android:allowBackup="false" />
+    <instrumentation android:name="com.atomgradient.rokidvision.VisionSmoke"
+        android:targetPackage="com.atomgradient.rokidvision" />
+</manifest>

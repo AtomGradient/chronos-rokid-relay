@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleDisplayName</key><string>视野记忆</string>
+<key>CFBundleName</key><string>RokidPeer</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.6.16</string>
+<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+<key>MinimumOSVersion</key><string>18.0</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>NSLocalNetworkUsageDescription</key><string>通过本地无线网络连接已配对的 Rokid 眼镜，接收端侧 X25519 加密 Portable Bundle 学习记忆。</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>接收已配对眼镜的低功耗同步唤醒通知，让手机在锁屏后台也能通过个人热点拉取最新空间记忆。</string>
+<key>UIBackgroundModes</key><array><string>bluetooth-central</string></array>
+</dict></plist>
