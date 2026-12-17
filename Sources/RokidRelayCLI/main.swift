@@ -28,6 +28,7 @@ private func printUsage() {
       chronos-rokid-relay-cli --gen-pubkey --keystore-dir <dir>
       chronos-rokid-relay-cli --export-demo-bundle --peer-pubkey <chrpk1_...> --glasses-dir <dir> --bundle <path>
       chronos-rokid-relay-cli --import-and-ask "<question>" --bundle <path> --state-dir <dir> --keystore-dir <dir> [options]
+      chronos-rokid-relay-cli --ask "<question>" --state-dir <dir> --keystore-dir <dir> [options]
 
     Options:
       --model <id_or_path>         Receiver LLM (default: AtomGradient/Qwen3.5-Chronos-0.8B-4bit)
@@ -214,6 +215,15 @@ private func runSimulation(_ opts: CLIOptions) throws {
         try requireCondition(
             rehydrated.upgraded >= 4 && rehydrated.remaining == 0,
             "Expected Plane A1 -> Plane A2 rehydration to upgrade >= 4 records with 0 remaining (got upgraded=\(rehydrated.upgraded), remaining=\(rehydrated.remaining))"
+        )
+        try requireCondition(
+            receiver.currentGeneration == 1 && receiver.currentDigests.hotSha256 == exportReceipt.hotSha256,
+            "Local Plane A1 -> Plane A2 rehydration must preserve wire generation #1 and wire hot digest"
+        )
+        let idempotentReimport = try receiver.importPortableBundle(from: bundleURL, eagerRehydrateIfModelLoaded: true)
+        try requireCondition(
+            idempotentReimport.generationId == 1 && idempotentReimport.upgradedPlaneA2Count == 0,
+            "Idempotent re-import of Gen #1 must preserve Plane A2 state without phantom generation increment"
         )
         print("  Bundle Unwrap   : Gen #\(imported.generationId) verified (hot=\(imported.hotBytes) B, cold=\(imported.coldBytes) B)")
         print("  Manifold Upgrade: upgraded_to_plane_a2=\(rehydrated.upgraded), remaining_plane_a1=\(rehydrated.remaining)")

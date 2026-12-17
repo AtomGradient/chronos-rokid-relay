@@ -29,6 +29,7 @@ swift build \
     -c release \
     --triple arm64-apple-ios18.0 \
     --sdk "$IOS_SDK" \
+    -Xswiftc -sdk -Xswiftc "$IOS_SDK" \
     -Xcc -isysroot -Xcc "$IOS_SDK" \
     -Xlinker -syslibroot -Xlinker "$IOS_SDK" \
     --product RokidPeer

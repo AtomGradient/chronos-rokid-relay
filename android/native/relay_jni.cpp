@@ -8,6 +8,7 @@
 //   - `chronos_learn_import_portable_bundle`
 
 #include "chronos_learn.h"
+#include "state_io_lock.h"
 
 #include <jni.h>
 #include <memory>
@@ -101,12 +102,15 @@ extern "C" JNIEXPORT jstring JNICALL RELAY_JNI(exportPortableBundle)(
         ChronosLearnPersistenceReceipt rec{};
         rec.struct_size = sizeof(rec);
         rec.contract_version = CHRONOS_LEARN_ABI_VERSION;
-        check_rc(chronos_learn_load_generation(sess.get(), dir.ptr, /*allow_rollback=*/1, &rec),
-                 "chronos_learn_load_generation");
+        {
+            std::lock_guard<std::mutex> io_lk(rokid_vision_internal::state_io_mutex());
+            check_rc(chronos_learn_load_generation(sess.get(), dir.ptr, /*allow_rollback=*/1, &rec),
+                     "chronos_learn_load_generation");
 
-        check_rc(chronos_learn_export_portable_bundle(sess.get(), dir.ptr, out.ptr,
-                                                      /*passphrase_optional_utf8=*/nullptr, peer.ptr),
-                 "chronos_learn_export_portable_bundle");
+            check_rc(chronos_learn_export_portable_bundle(sess.get(), dir.ptr, out.ptr,
+                                                          /*passphrase_optional_utf8=*/nullptr, peer.ptr),
+                     "chronos_learn_export_portable_bundle");
+        }
 
         std::string json = std::string("{\"generation_id\":") + std::to_string(rec.generation_id) +
                            ",\"hot_sha256\":\"" + rec.hot_sha256 +
@@ -130,9 +134,12 @@ extern "C" JNIEXPORT jint JNICALL RELAY_JNI(importPortableBundle)(
         ChronosLearnPersistenceReceipt rec{};
         rec.struct_size = sizeof(rec);
         rec.contract_version = CHRONOS_LEARN_ABI_VERSION;
-        check_rc(chronos_learn_import_portable_bundle(bpath.ptr, dst.ptr,
-                                                      /*passphrase_optional_utf8=*/nullptr, ks.ptr, &rec),
-                 "chronos_learn_import_portable_bundle");
+        {
+            std::lock_guard<std::mutex> io_lk(rokid_vision_internal::state_io_mutex());
+            check_rc(chronos_learn_import_portable_bundle(bpath.ptr, dst.ptr,
+                                                          /*passphrase_optional_utf8=*/nullptr, ks.ptr, &rec),
+                     "chronos_learn_import_portable_bundle");
+        }
         return rec.generation_id;
     } catch (const std::exception& e) {
         throw_illegal_state(env, e.what());

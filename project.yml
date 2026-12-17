@@ -46,3 +46,4 @@ targets:
       - sdk: CryptoKit.framework
       - sdk: Security.framework
       - sdk: SwiftUI.framework
+      - sdk: UIKit.framework

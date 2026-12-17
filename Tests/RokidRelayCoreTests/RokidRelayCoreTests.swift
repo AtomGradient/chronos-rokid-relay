@@ -208,11 +208,44 @@ final class RokidRelayCoreTests: XCTestCase {
         let receiver = try RelayReceiverEngine(stateDirURL: iphoneState, keystoreDirURL: iphoneKS)
         defer { receiver.close() }
 
+        // Sequential Gen #1 -> Gen #2 advancement while preserving receiver sidecar files
+        let sidecarURL = iphoneState.appendingPathComponent("last-answer.json")
+        try Data(#"{"cached":true}"#.utf8).write(to: sidecarURL)
+
+        let r1 = try receiver.importPortableBundle(from: gen1Bundle, eagerRehydrateIfModelLoaded: false)
+        XCTAssertEqual(r1.generationId, 1)
+        XCTAssertTrue((try receiver.introspectJSON()).contains("Sunglasses"))
+
         let r2 = try receiver.importPortableBundle(from: gen2Bundle, eagerRehydrateIfModelLoaded: false)
         XCTAssertEqual(r2.generationId, 2)
         XCTAssertTrue((try receiver.introspectJSON()).contains("Titanium thermos"))
+        XCTAssertTrue(fm.fileExists(atPath: sidecarURL.path), "App sidecar last-answer.json must survive bundle installs")
+        XCTAssertFalse(fm.fileExists(atPath: iphoneState.appendingPathComponent(".relay-use-alternate").path))
+        XCTAssertFalse(fm.fileExists(atPath: iphoneState.appendingPathComponent(".relay-alternate").path))
 
-        // Attempting to roll back to stale Gen #1 after Gen #2 must fail closed
-        XCTAssertThrowsError(try receiver.importPortableBundle(from: gen1Bundle, eagerRehydrateIfModelLoaded: false))
+        // Idempotent re-import of the same Gen #2 bundle must succeed cleanly without side effects
+        let r2Again = try receiver.importPortableBundle(from: gen2Bundle, eagerRehydrateIfModelLoaded: false)
+        XCTAssertEqual(r2Again.generationId, 2)
+        XCTAssertEqual(r2Again.hotSha256, r2.hotSha256)
+
+        // Attempting to roll back to stale Gen #1 after Gen #2 must fail closed (-409)
+        // AND leave live on-disk Gen #2 state 100% intact (no .relay-alternate split-brain or data loss).
+        XCTAssertThrowsError(try receiver.importPortableBundle(from: gen1Bundle, eagerRehydrateIfModelLoaded: false)) { err in
+            XCTAssertEqual(err as? RokidRelayError, .cryptoFailure(code: -409, message: "Rejected stale portable bundle generation 1 < 2"))
+        }
+        XCTAssertEqual(receiver.currentGeneration, 2)
+        XCTAssertTrue(
+            (try receiver.introspectJSON()).contains("Titanium thermos"),
+            "Rejected stale Gen #1 import must not clobber active Gen #2 memory"
+        )
+        XCTAssertFalse(fm.fileExists(atPath: iphoneState.appendingPathComponent(".relay-use-alternate").path))
+        XCTAssertFalse(fm.fileExists(atPath: iphoneState.appendingPathComponent(".relay-alternate").path))
+
+        // Reopen in a brand-new RelayReceiverEngine instance and confirm Gen #2 is still active on disk
+        let reopened = try RelayReceiverEngine(stateDirURL: iphoneState, keystoreDirURL: iphoneKS)
+        defer { reopened.close() }
+        XCTAssertEqual(reopened.currentGeneration, 2)
+        XCTAssertEqual(reopened.currentDigests.hotSha256, r2.hotSha256)
+        XCTAssertTrue((try reopened.introspectJSON()).contains("Titanium thermos"))
     }
 }

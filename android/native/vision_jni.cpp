@@ -5,6 +5,7 @@
 // Zero internal Chronos headers, zero inference dependency on wearable hardware (`Plane A1`).
 
 #include "detector.h"
+#include "state_io_lock.h"
 #include "chronos_learn.h"
 
 #include <android/asset_manager_jni.h>
@@ -100,13 +101,16 @@ struct Session {
         check(chronos_learn_set_capsule_format_v2(core.get(), CHRONOS_LEARN_CAPSULE_STRUCTURED_ANTI_BLEED),
               "配置防串槽胶囊格式");
 
-        if (is_regular_file(directory + "/generation_manifest.json")) {
-            ChronosLearnPersistenceReceipt rec{};
-            rec.struct_size = sizeof(rec);
-            rec.contract_version = CHRONOS_LEARN_ABI_VERSION;
-            check(chronos_learn_load_generation(core.get(), directory.c_str(), /*allow_rollback=*/1, &rec),
-                  "恢复本地记忆");
-            generation = rec.generation_id;
+        {
+            std::lock_guard<std::mutex> io_lk(rokid_vision_internal::state_io_mutex());
+            if (is_regular_file(directory + "/generation_manifest.json")) {
+                ChronosLearnPersistenceReceipt rec{};
+                rec.struct_size = sizeof(rec);
+                rec.contract_version = CHRONOS_LEARN_ABI_VERSION;
+                check(chronos_learn_load_generation(core.get(), directory.c_str(), /*allow_rollback=*/1, &rec),
+                      "恢复本地记忆");
+                generation = rec.generation_id;
+            }
         }
     }
 
@@ -116,7 +120,11 @@ struct Session {
         ChronosLearnPersistenceReceipt rec{};
         rec.struct_size = sizeof(rec);
         rec.contract_version = CHRONOS_LEARN_ABI_VERSION;
-        const int32_t rc = chronos_learn_save_generation(core.get(), directory.c_str(), generation + 1, &rec);
+        int32_t rc = 0;
+        {
+            std::lock_guard<std::mutex> io_lk(rokid_vision_internal::state_io_mutex());
+            rc = chronos_learn_save_generation(core.get(), directory.c_str(), generation + 1, &rec);
+        }
         if (rc < 0) fenced = true;
         check(rc, "保存本地记忆");
         generation = rec.generation_id;

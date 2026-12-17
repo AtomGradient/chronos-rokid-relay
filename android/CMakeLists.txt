@@ -45,10 +45,3 @@ if(NOT ROKID_YOLO_MODEL MATCHES "^yolo11(n|m)$")
     message(FATAL_ERROR "Unsupported Rokid detector: ${ROKID_YOLO_MODEL}")
 endif()
 target_compile_definitions(rokid_vision PRIVATE ROKID_YOLO_MODEL="${ROKID_YOLO_MODEL}")
-
-add_library(rokid_compare SHARED EXCLUDE_FROM_ALL
-    tests/model_compare.cpp
-    native/detector.cpp
-)
-target_include_directories(rokid_compare PRIVATE native)
-target_link_libraries(rokid_compare PRIVATE ncnn android)

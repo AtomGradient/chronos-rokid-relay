@@ -56,8 +56,20 @@ fi
 
 SDK="${DEFAULT_SDK:-$BUILD/android-sdk}"
 NDK="${ANDROID_NDK_HOME:-$SDK/ndk/25.2.9519653}"
+if [[ ! -f "$NDK/build/cmake/android.toolchain.cmake" && -d "$SDK/ndk" ]]; then
+    CAND_NDK="$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort | tail -n 1 || true)"
+    [[ -n "$CAND_NDK" && -f "$CAND_NDK/build/cmake/android.toolchain.cmake" ]] && NDK="$CAND_NDK"
+fi
 BT="$SDK/build-tools/34.0.0"
+if [[ ! -x "$BT/aapt2" && -d "$SDK/build-tools" ]]; then
+    CAND_BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort | tail -n 1 || true)"
+    [[ -n "$CAND_BT" && -x "$CAND_BT/aapt2" ]] && BT="$CAND_BT"
+fi
 PLATFORM_JAR="$SDK/platforms/android-34/android.jar"
+if [[ ! -f "$PLATFORM_JAR" && -d "$SDK/platforms" ]]; then
+    CAND_PLAT="$(find "$SDK/platforms" -mindepth 2 -maxdepth 2 -name android.jar 2>/dev/null | LC_ALL=C sort | tail -n 1 || true)"
+    [[ -n "$CAND_PLAT" && -f "$CAND_PLAT" ]] && PLATFORM_JAR="$CAND_PLAT"
+fi
 
 bootstrap_google_zip() {
     local filename="$1"
@@ -122,13 +134,34 @@ if [[ ! -f "$PLATFORM_JAR" || ! -x "$BT/aapt2" || ! -f "$NDK/build/cmake/android
     PLATFORM_JAR="$SDK/platforms/android-34/android.jar"
 fi
 
-# 2. Optional paired iPhone `chrpk1_<43-char-base64url>` X25519 public key token
+# 2. Optional paired iPhone `chrpk1_<43-char-base64url>` X25519 public key token (file path or literal token)
 if [[ -n "${ROKID_IPHONE_PUBLIC_KEY:-}" ]]; then
-    TOKEN="$(tr -d '[:space:]' < "$ROKID_IPHONE_PUBLIC_KEY")"
-    [[ "$TOKEN" =~ ^chrpk1_[A-Za-z0-9_-]{43}$ ]] || {
-        echo "ERROR: ROKID_IPHONE_PUBLIC_KEY must contain a valid 50-char chrpk1_<43-char-base64url> token" >&2
+    if [[ -f "$ROKID_IPHONE_PUBLIC_KEY" ]]; then
+        TOKEN="$(tr -d '[:space:]' < "$ROKID_IPHONE_PUBLIC_KEY")"
+    elif [[ "$ROKID_IPHONE_PUBLIC_KEY" == chrpk1_* ]]; then
+        TOKEN="$(printf '%s' "$ROKID_IPHONE_PUBLIC_KEY" | tr -d '[:space:]')"
+    else
+        echo "ERROR: ROKID_IPHONE_PUBLIC_KEY file not found and not a chrpk1_ token: $ROKID_IPHONE_PUBLIC_KEY" >&2
         exit 1
-    }
+    fi
+    if ! python3 - "$TOKEN" <<'PY'
+import base64, re, sys
+tok = sys.argv[1]
+if not re.fullmatch(r"chrpk1_[A-Za-z0-9_-]{43}", tok):
+    sys.exit(1)
+try:
+    raw = base64.urlsafe_b64decode(tok[7:] + "=")
+except Exception:
+    sys.exit(1)
+if len(raw) != 32 or not any(b != 0 for b in raw):
+    sys.exit(1)
+if base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") != tok[7:]:
+    sys.exit(1)
+PY
+    then
+        echo "ERROR: ROKID_IPHONE_PUBLIC_KEY must contain a valid non-zero 32-byte X25519 chrpk1_<43-char-base64url> token" >&2
+        exit 1
+    fi
     printf '%s' "$TOKEN" > "$BUILD/assets/rokid-iphone.chrpk"
 else
     rm -f "$BUILD/assets/rokid-iphone.chrpk"

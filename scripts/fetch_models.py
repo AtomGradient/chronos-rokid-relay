@@ -214,7 +214,15 @@ def fetch_model(slug_or_id: str, cache_root: Path, weight_donor_roots: list[Path
         if not is_valid_v9ek_file(v9ek_dst):
             v9ek_dst.unlink(missing_ok=True)
             raise RuntimeError(f"Downloaded {V9EK_FILENAME} failed V9EK SHA-256 validation")
-    print(f"[ready] {slug} staged at {dest_dir} (v9ek={v9ek_dst.stat().st_size} B)")
+    model_v9ek = dest_dir / V9EK_FILENAME
+    if not is_valid_v9ek_file(model_v9ek):
+        if model_v9ek.exists() or model_v9ek.is_symlink():
+            model_v9ek.unlink()
+        try:
+            os.link(v9ek_dst, model_v9ek)
+        except OSError:
+            shutil.copy2(v9ek_dst, model_v9ek)
+    print(f"[ready] {slug} staged at {dest_dir} (v9ek={model_v9ek.stat().st_size} B)")
 
 
 def main() -> int:

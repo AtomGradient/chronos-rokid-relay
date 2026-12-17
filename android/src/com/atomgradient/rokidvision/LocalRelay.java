@@ -321,16 +321,21 @@ final class LocalRelay {
         if (cached != null && cached.generation == headGen) {
             return cached;
         }
-        File outBundle = new File(stagingDir, "rokid_gen_" + headGen + ".v9b");
-        String metaJson = exportPortableBundle(
-            state.getAbsolutePath(),
-            owner,
-            outBundle.getAbsolutePath(),
-            receiverPubkey
-        );
-        JSONObject meta = new JSONObject(metaJson);
-        byte[] bytes = Files.readAllBytes(outBundle.toPath());
-        Files.deleteIfExists(outBundle.toPath());
+        File outBundle = File.createTempFile("rokid_gen_" + headGen + "_", ".v9b", stagingDir);
+        JSONObject meta;
+        byte[] bytes;
+        try {
+            String metaJson = exportPortableBundle(
+                state.getAbsolutePath(),
+                owner,
+                outBundle.getAbsolutePath(),
+                receiverPubkey
+            );
+            meta = new JSONObject(metaJson);
+            bytes = Files.readAllBytes(outBundle.toPath());
+        } finally {
+            Files.deleteIfExists(outBundle.toPath());
+        }
         if (bytes.length <= 0 || bytes.length > MAX_BUNDLE_BYTES) {
             throw new IOException("portable bundle size out of range");
         }

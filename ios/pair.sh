@@ -42,10 +42,20 @@ mkdir -p "$IOS_OUT"
 "${PHONE[@]}" process launch --terminate-existing --device "$IOS_DEVICE" "$APP_ID"
 
 if [[ -n "${ROKID_IOS_MODEL_DIR:-}" ]]; then
+    [[ -d "$ROKID_IOS_MODEL_DIR" ]] || {
+        echo "ERROR: ROKID_IOS_MODEL_DIR does not exist: $ROKID_IOS_MODEL_DIR" >&2
+        exit 1
+    }
     MODEL_BASENAME="$(basename "$ROKID_IOS_MODEL_DIR")"
     "${PHONE[@]}" copy to "${CONTAINER[@]}" \
         --source "$ROKID_IOS_MODEL_DIR" \
         --destination "Documents/$MODEL_BASENAME"
+    PARENT_V9EK="$(dirname "$ROKID_IOS_MODEL_DIR")/chronos_epistemic_fast_kernel.v9ek"
+    if [[ ! -f "$ROKID_IOS_MODEL_DIR/chronos_epistemic_fast_kernel.v9ek" && -f "$PARENT_V9EK" ]]; then
+        "${PHONE[@]}" copy to "${CONTAINER[@]}" \
+            --source "$PARENT_V9EK" \
+            --destination "Documents/chronos_epistemic_fast_kernel.v9ek"
+    fi
 fi
 
 # Retrieve only the iPhone's 50-char `chrpk1_<43-char-base64url>` X25519 public key token.

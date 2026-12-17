@@ -33,11 +33,20 @@ public final class RelayReceiverEngine: @unchecked Sendable {
     public let preferMetal: Bool
     public let maxSeqTokens: Int32
 
+    private struct WireRelayReceipt: Codable {
+        let wire_generation_id: Int32
+        let wire_hot_sha256: String
+        let wire_cold_sha256: String
+        var rehydrated: Bool
+    }
+
+    private static let wireReceiptFilename = "relay-wire-receipt.json"
+
     private let computeLock = NSRecursiveLock()
     private var brain: ChronosBrain?
-    private var loadedGeneration: Int32 = 0
-    private var loadedHotSha256: String = ""
-    private var loadedColdSha256: String = ""
+    private var wireGeneration: Int32 = 0
+    private var wireHotSha256: String = ""
+    private var wireColdSha256: String = ""
     private var lastReembeddedTotal: Int = 0
     private var needsPlaneA2Rehydration: Bool = false
     private var isClosed: Bool = false
@@ -85,13 +94,13 @@ public final class RelayReceiverEngine: @unchecked Sendable {
     public var currentGeneration: Int32 {
         computeLock.lock()
         defer { computeLock.unlock() }
-        return loadedGeneration
+        return wireGeneration
     }
 
     public var currentDigests: (hotSha256: String, coldSha256: String) {
         computeLock.lock()
         defer { computeLock.unlock() }
-        return (loadedHotSha256, loadedColdSha256)
+        return (wireHotSha256, wireColdSha256)
     }
 
     /// Gets or creates this receiver's sovereign `chrpk1_<43-char-base64url>` X25519 public key token.
@@ -104,7 +113,9 @@ public final class RelayReceiverEngine: @unchecked Sendable {
     }
 
     /// Imports an X25519-wrapped Portable Bundle from Rokid Glasses into `stateDirURL`.
-    /// Fails closed (`-403`) if sealed to a different `chrpk1_` device or if tampered in transit.
+    /// Unwraps and validates in an isolated staging directory first so unauthorized (`-403`),
+    /// corrupted, or stale (`-409`) bundles fail closed with zero mutation to live `stateDirURL`
+    /// or `keystoreDirURL`, and without triggering `.relay-alternate` split-brain directories.
     @discardableResult
     public func importPortableBundle(
         from bundleURL: URL,
@@ -113,28 +124,104 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         computeLock.lock()
         defer { computeLock.unlock() }
 
-        // Release any open brain handle on stateDir before overwriting generation files atomically.
+        guard !isClosed else {
+            throw RokidRelayError.invalidArgument("RelayReceiverEngine is closed")
+        }
+
+        let fm = FileManager.default
+        let stageRoot = fm.temporaryDirectory
+            .appendingPathComponent("chronos_relay_import_\(UUID().uuidString)", isDirectory: true)
+        let stageStateURL = stageRoot.appendingPathComponent("state", isDirectory: true)
+        try fm.createDirectory(at: stageStateURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stageRoot) }
+
+        var stageKeystoreURL: URL? = nil
+        if let realKS = keystoreDirURL {
+            let ksStage = stageRoot.appendingPathComponent("keystore", isDirectory: true)
+            try fm.createDirectory(at: ksStage, withIntermediateDirectories: true)
+            if let entries = try? fm.contentsOfDirectory(at: realKS, includingPropertiesForKeys: [.isRegularFileKey]) {
+                for entry in entries {
+                    let isReg = (try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                    if isReg {
+                        try fm.copyItem(at: entry, to: ksStage.appendingPathComponent(entry.lastPathComponent))
+                    }
+                }
+            }
+            stageKeystoreURL = ksStage
+        }
+
+        let receipt = try ChronosBrain.importBundle(
+            from: bundleURL,
+            stateDir: stageStateURL,
+            keystoreDir: stageKeystoreURL
+        )
+        guard receipt.generationId >= wireGeneration else {
+            throw RokidRelayError.cryptoFailure(
+                code: -409,
+                message: "Rejected stale portable bundle generation \(receipt.generationId) < \(wireGeneration)"
+            )
+        }
+
+        // Idempotent re-import of the exact same wire generation & digests: preserve any existing
+        // Plane A2 rehydrated vectors on disk instead of downgrading back to Plane A1.
+        if wireGeneration > 0,
+           receipt.generationId == wireGeneration,
+           receipt.hotSha256 == wireHotSha256,
+           receipt.coldSha256 == wireColdSha256,
+           ChronosMemory.hasPersistedGeneration(in: stateDirURL.path) {
+            var upgraded: Int32 = 0
+            var remaining: Int32 = needsPlaneA2Rehydration ? -1 : 0
+            if brain != nil && eagerRehydrateIfModelLoaded && needsPlaneA2Rehydration {
+                let activeBrain = try ensureBrainLoadedLocked()
+                let reembed = try rehydratePlaneA1ToA2Locked(activeBrain)
+                upgraded = reembed.upgraded
+                remaining = reembed.remaining
+            }
+            return RelayImportReport(
+                generationId: wireGeneration,
+                hotBytes: receipt.hotBytes,
+                coldBytes: receipt.coldBytes,
+                hotSha256: wireHotSha256,
+                coldSha256: wireColdSha256,
+                upgradedPlaneA2Count: upgraded,
+                remainingPlaneA1Count: remaining
+            )
+        }
+
+        // Release any open brain handle on stateDir before atomically installing the new generation.
         let hadOpenBrain = (brain != nil)
         if let existing = brain {
             existing.close()
             brain = nil
         }
 
-        let receipt = try ChronosBrain.importBundle(
-            from: bundleURL,
-            stateDir: stateDirURL,
-            keystoreDir: keystoreDirURL
-        )
-        guard receipt.generationId >= loadedGeneration else {
-            throw RokidRelayError.cryptoFailure(
-                code: -409,
-                message: "Rejected stale portable bundle generation \(receipt.generationId) < \(loadedGeneration)"
-            )
+        if let ksStage = stageKeystoreURL, let realKS = keystoreDirURL {
+            try fm.createDirectory(at: realKS, withIntermediateDirectories: true)
+            let stagedKeys = try fm.contentsOfDirectory(at: ksStage, includingPropertiesForKeys: [.isRegularFileKey])
+            for item in stagedKeys {
+                let isReg = (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                guard isReg else { continue }
+                let dst = realKS.appendingPathComponent(item.lastPathComponent)
+                if !fm.fileExists(atPath: dst.path) || item.pathExtension == "key" {
+                    let tmpDst = realKS.appendingPathComponent(".\(item.lastPathComponent).tmp.\(UUID().uuidString)")
+                    try fm.copyItem(at: item, to: tmpDst)
+                    _ = try fm.replaceItemAt(dst, withItemAt: tmpDst)
+                }
+            }
         }
 
-        loadedGeneration = receipt.generationId
-        loadedHotSha256 = receipt.hotSha256
-        loadedColdSha256 = receipt.coldSha256
+        let wireMeta = WireRelayReceipt(
+            wire_generation_id: receipt.generationId,
+            wire_hot_sha256: receipt.hotSha256,
+            wire_cold_sha256: receipt.coldSha256,
+            rehydrated: false
+        )
+        try writeWireReceipt(wireMeta, in: stageStateURL)
+        try installStagedStateDirectoryLocked(from: stageStateURL, generationId: receipt.generationId)
+
+        wireGeneration = receipt.generationId
+        wireHotSha256 = receipt.hotSha256
+        wireColdSha256 = receipt.coldSha256
         needsPlaneA2Rehydration = true
 
         var upgraded: Int32 = 0
@@ -286,6 +373,70 @@ public final class RelayReceiverEngine: @unchecked Sendable {
 
     // MARK: - Internal Helpers
 
+    private func writeWireReceipt(_ receipt: WireRelayReceipt, in dir: URL) throws {
+        let data = try JSONEncoder().encode(receipt)
+        try data.write(to: dir.appendingPathComponent(Self.wireReceiptFilename), options: .atomic)
+    }
+
+    private func readWireReceipt(in dir: URL) -> WireRelayReceipt? {
+        let url = dir.appendingPathComponent(Self.wireReceiptFilename)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WireRelayReceipt.self, from: data)
+    }
+
+    private func installStagedStateDirectoryLocked(from stageDir: URL, generationId: Int32) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
+
+        // Remove any legacy client relay selector/alternate subdirs so ChronosLearnSession always reads root.
+        for relayArtifact in [".relay-use-alternate", ".relay-alternate", ".relay-incoming"] {
+            let url = stateDirURL.appendingPathComponent(relayArtifact)
+            if fm.fileExists(atPath: url.path) {
+                try? fm.removeItem(at: url)
+            }
+        }
+
+        let stagedItems = try fm.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: [.isRegularFileKey])
+        var manifestStageItem: URL? = nil
+        for item in stagedItems {
+            let name = item.lastPathComponent
+            if name.hasPrefix(".relay-") {
+                continue
+            }
+            if name == "generation_manifest.json" {
+                manifestStageItem = item
+                continue
+            }
+            let dst = stateDirURL.appendingPathComponent(name)
+            let tmpDst = stateDirURL.appendingPathComponent(".\(name).tmp.\(UUID().uuidString)")
+            try fm.copyItem(at: item, to: tmpDst)
+            _ = try fm.replaceItemAt(dst, withItemAt: tmpDst)
+        }
+
+        if let mf = manifestStageItem {
+            let dst = stateDirURL.appendingPathComponent("generation_manifest.json")
+            let tmpDst = stateDirURL.appendingPathComponent(".generation_manifest.json.tmp.\(UUID().uuidString)")
+            try fm.copyItem(at: mf, to: tmpDst)
+            _ = try fm.replaceItemAt(dst, withItemAt: tmpDst)
+        }
+
+        // Clean up superseded generation shard files while preserving app sidecars (e.g. last-answer.json).
+        let activeHotPrefix = "hot_state.gen_\(generationId)."
+        let activeColdPrefix = "cold_replay.gen_\(generationId)."
+        if let existing = try? fm.contentsOfDirectory(at: stateDirURL, includingPropertiesForKeys: nil) {
+            for item in existing {
+                let name = item.lastPathComponent
+                if name == "generation_manifest.prev.json" {
+                    try? fm.removeItem(at: item)
+                } else if name.hasPrefix("hot_state.gen_") && !name.hasPrefix(activeHotPrefix) {
+                    try? fm.removeItem(at: item)
+                } else if name.hasPrefix("cold_replay.gen_") && !name.hasPrefix(activeColdPrefix) {
+                    try? fm.removeItem(at: item)
+                }
+            }
+        }
+    }
+
     private func restoreMetadataWithoutLoadingLLM() throws {
         let explicitKey = try resolveOwnerKeyFromCustomKeystoreIfPresent()
         let session = try ChronosLearnSession(
@@ -296,10 +447,18 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         defer { session.close() }
         try session.configureColdPaging(enabled: true, maxLruPages: 16, resetCounters: false)
         let loaded = try session.loadGeneration(stateDir: stateDirURL.path, allowRollback: true)
-        loadedGeneration = loaded.generationId
-        loadedHotSha256 = loaded.hotSha256
-        loadedColdSha256 = loaded.coldSha256
-        needsPlaneA2Rehydration = true
+        if let receipt = readWireReceipt(in: stateDirURL),
+           receipt.wire_generation_id == loaded.generationId {
+            wireGeneration = receipt.wire_generation_id
+            wireHotSha256 = receipt.wire_hot_sha256
+            wireColdSha256 = receipt.wire_cold_sha256
+            needsPlaneA2Rehydration = !receipt.rehydrated
+        } else {
+            wireGeneration = loaded.generationId
+            wireHotSha256 = loaded.hotSha256
+            wireColdSha256 = loaded.coldSha256
+            needsPlaneA2Rehydration = true
+        }
     }
 
     private func resolveOwnerKeyFromCustomKeystoreIfPresent() throws -> String? {
@@ -467,13 +626,27 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         }
 
         if totalUpgraded > 0 {
-            let saved = try activeBrain.save(stateDir: stateDirURL.path)
-            loadedGeneration = saved.generationId
-            loadedHotSha256 = saved.hotSha256
-            loadedColdSha256 = saved.coldSha256
+            let targetGen = max(1, wireGeneration)
+            let saved = try activeBrain.save(stateDir: stateDirURL.path, generationId: targetGen)
+            if wireGeneration == 0 {
+                wireGeneration = saved.generationId
+                wireHotSha256 = saved.hotSha256
+                wireColdSha256 = saved.coldSha256
+            }
             lastReembeddedTotal += Int(totalUpgraded)
         }
         needsPlaneA2Rehydration = (lastRemaining > 0)
+        if wireGeneration > 0 {
+            try? writeWireReceipt(
+                WireRelayReceipt(
+                    wire_generation_id: wireGeneration,
+                    wire_hot_sha256: wireHotSha256,
+                    wire_cold_sha256: wireColdSha256,
+                    rehydrated: !needsPlaneA2Rehydration
+                ),
+                in: stateDirURL
+            )
+        }
         return (totalUpgraded, lastRemaining)
     }
 

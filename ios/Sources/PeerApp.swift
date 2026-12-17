@@ -56,7 +56,15 @@ final class PeerModel: ObservableObject {
         }
     }
 
+    func ensureIdentityProvisioned() {
+        if devicePubkeyToken.isEmpty,
+           let token = try? PeerIdentityStore.ensureDevicePublicKey() {
+            devicePubkeyToken = token
+        }
+    }
+
     func startAccessory() {
+        ensureIdentityProvisioned()
         guard accessory == nil,
               FileManager.default.fileExists(
                   atPath: PeerIdentityStore.documentsDir.appendingPathComponent("rokid-peer.json").path
