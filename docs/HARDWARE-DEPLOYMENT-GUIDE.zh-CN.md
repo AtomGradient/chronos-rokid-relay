@@ -32,7 +32,10 @@
 
 ### 1. 下载手机端模型
 
+中国大陆网络环境可先执行 `export CHRONOS_MODEL_MIRROR=modelscope` 切换至[魔搭 ModelScope 组织空间](https://modelscope.cn/organization/AtomGradIent)下载（亦支持通过 `CHRONOS_MODEL_BASE_URL` 指定自定义源）：
+
 ```bash
+# 中国大陆可选：export CHRONOS_MODEL_MIRROR=modelscope
 python3 scripts/fetch_models.py \
   --model AtomGradient/Qwen3.5-Chronos-2B-4bit \
   --cache-dir "$PWD/.models"

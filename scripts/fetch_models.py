@@ -1,31 +1,85 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 AtomGradient. All rights reserved.
-"""Anonymous Hugging Face model fetch helper with verified local shard hard-linking (`os.link`).
+"""Anonymous Hugging Face / ModelScope model fetch helper with verified local shard hard-linking (`os.link`).
 
-Downloads `manifest.json`, config/tokenizer files, `.v9rk`, and shared `.v9ek` anonymously
-from public endpoints (`https://huggingface.co/AtomGradient/<slug>/resolve/main/...` and
-`https://github.com/AtomGradient/chronos-kit/releases/download/v0.6.16/...`) while verifying
-every file's SHA-256 against `manifest.json`. If local caches (`~/.cache/chronos/models`,
-`~/.cache/huggingface/hub`, or `--reuse-weights-from <dir>`) already hold a `.safetensors`
-shard matching the remote manifest's exact byte size and SHA-256, it creates an `os.link`
-hard-link (zero bandwidth waste, zero file duplication, zero symlinks).
+Downloads `manifest.json`, config/tokenizer files, and companion files anonymously
+from public endpoints (`https://huggingface.co/AtomGradient/<slug>/resolve/main/...` by default,
+`https://modelscope.cn/models/AtomGradIent/<slug>/resolve/main/...` when `CHRONOS_MODEL_MIRROR=modelscope`,
+or an explicit `CHRONOS_MODEL_BASE_URL`) while verifying every file's SHA-256 against `manifest.json`.
+If local caches (`~/.cache/chronos/models`, `~/.cache/huggingface/hub`, `~/.cache/modelscope/hub`,
+or `--reuse-weights-from <dir>`) already hold a `.safetensors` shard matching the remote manifest's
+exact byte size and SHA-256, it creates an `os.link` hard-link (zero bandwidth waste, zero file
+duplication, zero symlinks).
 """
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import urllib.error
+import urllib.parse
 import urllib.request
 
-HF_BASE = "https://huggingface.co/AtomGradient"
-V9EK_URL = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.6.16/chronos_epistemic_fast_kernel.v9ek"
+HF_BASE_URL = "https://huggingface.co/AtomGradient"
+HF_BASE = HF_BASE_URL
+MODELSCOPE_BASE_URL = "https://modelscope.cn/models/AtomGradIent"
+DEFAULT_RELEASE_BASE = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.6.16"
+V9EK_URL = f"{DEFAULT_RELEASE_BASE}/chronos_epistemic_fast_kernel.v9ek"
 V9EK_FILENAME = "chronos_epistemic_fast_kernel.v9ek"
 V9EK_SHA256 = "0ee1ae50282c37e76560b8eeff2a2c7b8f4e5ee6c3c0e395403d272f5144113c"
 V9EK_MAGIC = b"V9EK"
+
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?$")
+_LOOPBACK_HOST_RE = re.compile(r"^(?:127\.0\.0\.1|localhost)(?::[1-9][0-9]{0,4})?$")
+_PRIVATE_IPV4_RE = re.compile(
+    r"^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r"|169\.254\.\d{1,3}\.\d{1,3})$"
+)
+
+
+def validate_model_base_url(raw_url: str) -> str:
+    trimmed = str(raw_url).strip().rstrip("/")
+    if not trimmed or len(trimmed) > 512 or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in trimmed):
+        raise ValueError("CHRONOS_MODEL_BASE_URL must be a non-empty URL <= 512 chars")
+    parsed = urllib.parse.urlsplit(trimmed)
+    if parsed.username or parsed.password or "@" in parsed.netloc or parsed.query or parsed.fragment:
+        raise ValueError("CHRONOS_MODEL_BASE_URL must not contain credentials, query, or fragment")
+    hostname = (parsed.hostname or "").lower()
+    if not hostname or _PRIVATE_IPV4_RE.match(hostname):
+        raise ValueError("CHRONOS_MODEL_BASE_URL host is invalid or a private LAN IP")
+    if parsed.scheme == "https":
+        if not _SAFE_HOST_RE.match(parsed.netloc):
+            raise ValueError("CHRONOS_MODEL_BASE_URL has an invalid https host")
+        return trimmed
+    if parsed.scheme == "http":
+        if not _LOOPBACK_HOST_RE.match(parsed.netloc):
+            raise ValueError("http:// CHRONOS_MODEL_BASE_URL is only allowed for loopback (127.0.0.1 / localhost)")
+        return trimmed
+    raise ValueError("CHRONOS_MODEL_BASE_URL must use https:// or loopback http://")
+
+
+def resolve_model_base_url(env: Mapping[str, str] | None = None) -> tuple[str, str, bool]:
+    env_map = os.environ if env is None else env
+    explicit_base = env_map.get("CHRONOS_MODEL_BASE_URL", "").strip()
+    if explicit_base:
+        return validate_model_base_url(explicit_base), "custom_base_url", True
+    raw_mirror = env_map.get("CHRONOS_MODEL_MIRROR", "").strip()
+    mirror = raw_mirror.lower() if raw_mirror else "huggingface"
+    if mirror == "huggingface":
+        return HF_BASE_URL, "huggingface", False
+    if mirror == "modelscope":
+        return MODELSCOPE_BASE_URL, "modelscope", False
+    raise ValueError(
+        f"Unsupported CHRONOS_MODEL_MIRROR={raw_mirror!r} (expected 'huggingface' or 'modelscope')"
+    )
 
 
 def sha256_file(path: Path) -> str:
@@ -139,7 +193,15 @@ def resolve_safe_relpath(dest_dir: Path, rel_name: str) -> Path:
     return dest_dir / rel_path
 
 
-def fetch_model(slug_or_id: str, cache_root: Path, weight_donor_roots: list[Path]) -> None:
+def fetch_model(
+    slug_or_id: str,
+    cache_root: Path,
+    weight_donor_roots: list[Path],
+    *,
+    env: Mapping[str, str] | None = None,
+) -> None:
+    env_map = os.environ if env is None else env
+    base_url, _mirror_name, is_custom_base = resolve_model_base_url(env_map)
     slug = slug_or_id.split("/")[-1]
     if not slug or slug in (".", ".."):
         raise ValueError(f"Invalid model identifier: {slug_or_id!r}")
@@ -147,10 +209,22 @@ def fetch_model(slug_or_id: str, cache_root: Path, weight_donor_roots: list[Path
     dest_dir.mkdir(parents=True, exist_ok=True)
     dst_dev = dest_dir.stat().st_dev
 
-    mf_url = f"{HF_BASE}/{slug}/resolve/main/manifest.json"
+    file_url_template = f"{base_url}/{slug}/resolve/main/{{filename}}"
+    mf_url = file_url_template.format(filename="manifest.json")
     mf_dst = dest_dir / "manifest.json"
     print(f"[fetch] Anonymous GET {mf_url}")
-    download_url(mf_url, mf_dst)
+    try:
+        download_url(mf_url, mf_dst)
+    except urllib.error.HTTPError as err:
+        err_code = err.code
+        err.close()
+        if is_custom_base and err_code == 404:
+            file_url_template = f"{base_url}/{slug}/{{filename}}"
+            mf_url = file_url_template.format(filename="manifest.json")
+            print(f"[fetch] Anonymous GET {mf_url}")
+            download_url(mf_url, mf_dst)
+        else:
+            raise
     manifest = json.loads(mf_dst.read_text(encoding="utf-8"))
 
     files = manifest.get("files", [])
@@ -199,7 +273,7 @@ def fetch_model(slug_or_id: str, cache_root: Path, weight_donor_roots: list[Path
             assert sha256_file(target) == expected_sha
             print(f"  [link] {rel_name} <- os.link verified ({expected_sha[:12]}...)")
         else:
-            f_url = f"{HF_BASE}/{slug}/resolve/main/{rel_name}"
+            f_url = file_url_template.format(filename=rel_name)
             print(f"  [pull] {rel_name} <- {f_url}")
             download_url(f_url, target)
             actual = sha256_file(target)
@@ -209,8 +283,10 @@ def fetch_model(slug_or_id: str, cache_root: Path, weight_donor_roots: list[Path
 
     v9ek_dst = cache_root / V9EK_FILENAME
     if not is_valid_v9ek_file(v9ek_dst):
-        print(f"[fetch] Anonymous GET {V9EK_URL}")
-        download_url(V9EK_URL, v9ek_dst)
+        rel_base = env_map.get("CHRONOS_RELEASE_BASE_URL", "").strip()
+        eff_v9ek_url = f"{validate_model_base_url(rel_base)}/{V9EK_FILENAME}" if rel_base else V9EK_URL
+        print(f"[fetch] Anonymous GET {eff_v9ek_url}")
+        download_url(eff_v9ek_url, v9ek_dst)
         if not is_valid_v9ek_file(v9ek_dst):
             v9ek_dst.unlink(missing_ok=True)
             raise RuntimeError(f"Downloaded {V9EK_FILENAME} failed V9EK SHA-256 validation")
@@ -248,6 +324,7 @@ def main() -> int:
         for std_cache in (
             Path.home() / ".cache" / "chronos" / "models",
             Path.home() / ".cache" / "huggingface" / "hub",
+            Path.home() / ".cache" / "modelscope" / "hub",
         ):
             resolved_std = std_cache.expanduser().resolve()
             if resolved_std != cache_root and resolved_std not in donors:

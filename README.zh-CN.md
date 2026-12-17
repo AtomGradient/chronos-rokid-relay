@@ -21,9 +21,10 @@ swift test
 
 ### 2. 运行跨端加密接力模拟
 
-从 Hugging Face 下载轻量模型（无需配置 `HF_TOKEN`），一键模拟眼镜端空间记录采集、X25519 公钥加密导出、非授权设备解封拒绝以及接收端本地模型空间问答：
+从 Hugging Face 下载轻量模型（无需配置 `HF_TOKEN`；中国大陆网络环境可先执行 `export CHRONOS_MODEL_MIRROR=modelscope` 切换至[魔搭 ModelScope 镜像](https://modelscope.cn/organization/AtomGradIent)），一键模拟眼镜端空间记录采集、X25519 公钥加密导出、非授权设备解封拒绝以及接收端本地模型空间问答：
 
 ```bash
+# 中国大陆可选：export CHRONOS_MODEL_MIRROR=modelscope
 ./scripts/simulate_glasses_relay.sh \
   --model AtomGradient/Qwen3.5-Chronos-0.8B-4bit \
   --cache-dir "$PWD/.models"

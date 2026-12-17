@@ -32,6 +32,8 @@ A memory bundle exported by the glasses is independent of the language model use
 
 ### 1. Download a Model for iPhone
 
+Mainland China users can set `export CHRONOS_MODEL_MIRROR=modelscope` before fetching to pull from [ModelScope](https://modelscope.cn/organization/AtomGradIent) (or set `CHRONOS_MODEL_BASE_URL` for a custom endpoint):
+
 ```bash
 python3 scripts/fetch_models.py \
   --model AtomGradient/Qwen3.5-Chronos-2B-4bit \

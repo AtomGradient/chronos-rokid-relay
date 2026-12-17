@@ -21,7 +21,7 @@ swift test
 
 ### 2. Run the Cross-Device Relay Simulation
 
-Download a small Chronos model from Hugging Face (no `HF_TOKEN` needed) and simulate wearable object observations, X25519 public-key encrypted bundle export, unauthorized recipient rejection, and local Metal Q&A:
+Download a small Chronos model from Hugging Face (no `HF_TOKEN` needed; Mainland China users can set `export CHRONOS_MODEL_MIRROR=modelscope` to pull from [ModelScope](https://modelscope.cn/organization/AtomGradIent)) and simulate wearable object observations, X25519 public-key encrypted bundle export, unauthorized recipient rejection, and local Metal Q&A:
 
 ```bash
 ./scripts/simulate_glasses_relay.sh \
