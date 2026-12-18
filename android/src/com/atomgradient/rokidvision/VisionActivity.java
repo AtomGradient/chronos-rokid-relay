@@ -45,6 +45,7 @@ public final class VisionActivity extends Activity {
     private long nextSample;
     private volatile long lastArrival;
     private int frames;
+    private int restoredGen;
     private String lastText = "";
     private RokidCamera.Listener capture;
 
@@ -72,14 +73,27 @@ public final class VisionActivity extends Activity {
         worker.execute(() -> {
             try {
                 handle = Engine.openStore(getApplicationContext(), new File(getNoBackupFilesDir(), "vision-hc"));
-                JSONArray items = Engine.extractMemoryItems(Engine.memories(handle, 1));
-                String previous = items.length() == 0 ? "" : items.getJSONObject(0).getString("text");
+                int gen = Engine.flush(handle);
+                JSONArray items = Engine.extractMemoryItems(Engine.memories(handle, 8));
+                String previous = "";
+                for (int i = 0; i < items.length(); i++) {
+                    String cand = items.getJSONObject(i).getString("text");
+                    if (!cand.isEmpty() && !"本帧未检出实体".equals(cand)) {
+                        previous = cand;
+                        break;
+                    }
+                }
+                if (previous.isEmpty() && items.length() > 0) {
+                    previous = items.getJSONObject(0).getString("text");
+                }
+                final String restoredText = previous;
                 main.post(() -> {
                     if (destroyed) return;
                     engineReady = true;
-                    lastText = previous;
-                    if (!previous.isEmpty()) {
-                        history.setText("上次观测  " + previous);
+                    restoredGen = gen;
+                    lastText = restoredText;
+                    if (!restoredText.isEmpty()) {
+                        history.setText("上次观测  " + restoredText);
                         Log.i("FieldVision", "restored_observation");
                     }
                     reconcile();
@@ -156,9 +170,14 @@ public final class VisionActivity extends Activity {
         if (!engineReady || memoryFailure || !foreground) return;
         if (!worn) {
             stopCapture();
-            status.setText("等待佩戴");
-            entities.setText("");
-            if (!lastText.isEmpty()) history.setText("上次观测  " + lastText);
+            if (!lastText.isEmpty()) {
+                status.setText("视野记忆 · Chronos v0.6.17" + (restoredGen > 0 ? " · 第 " + restoredGen + " 代" : ""));
+                entities.setText(lastText);
+                history.setText("X25519 加密接力就绪  ·  佩戴后自动续采当前视野");
+            } else {
+                status.setText("等待佩戴 · Chronos v0.6.17");
+                entities.setText("");
+            }
             return;
         }
         if (capture != null) return;
@@ -230,7 +249,9 @@ public final class VisionActivity extends Activity {
         worker.execute(() -> {
             if (handle == 0) return;
             try {
-                Log.i("FieldVision", "checkpoint_gen=" + Engine.flush(handle));
+                int committed = Engine.flush(handle);
+                main.post(() -> restoredGen = committed);
+                Log.i("FieldVision", "checkpoint_gen=" + committed);
             } catch (RuntimeException e) {
                 memoryError(e);
             }

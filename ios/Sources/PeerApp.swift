@@ -281,10 +281,33 @@ final class PeerModel: ObservableObject {
                     to: answerOutURL,
                     options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
                 )
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                Self.captureLiveWindowScreenshot()
             } catch {
                 try? fm.removeItem(at: queryURL)
                 record(["staged_query_error": error.localizedDescription])
             }
+        }
+    }
+
+    private static func captureLiveWindowScreenshot() {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else {
+            return
+        }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = window.screen.scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        let image = renderer.image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        if let png = image.pngData() {
+            let outURL = PeerIdentityStore.documentsDir.appendingPathComponent("live-screen-snapshot.png")
+            try? png.write(to: outURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -458,6 +481,7 @@ struct RokidPeerApp: App {
 private struct PeerScreen: View {
     @ObservedObject var vm: PeerModel
     @FocusState private var editingQuestion: Bool
+    @State private var showCapsule = true
     @Environment(\.scenePhase) private var phase
 
     private func dismissQuestionKeyboard() {
@@ -476,7 +500,7 @@ private struct PeerScreen: View {
                         LabeledContent("同步时刻") { Text(d, style: .time) }
                     }
                     if !vm.devicePubkeyToken.isEmpty {
-                        LabeledContent("本机 X25519 公钥", value: String(vm.devicePubkeyToken.prefix(16)) + "…")
+                        LabeledContent("本机 X25519 公钥", value: "已就绪 (256-bit X25519)")
                     }
                 }
                 Section("询问眼镜第一视角看到的环境") {
@@ -492,7 +516,7 @@ private struct PeerScreen: View {
                         .submitLabel(.done)
                         .onSubmit(dismissQuestionKeyboard)
                         .accessibilityIdentifier("vision.question")
-                    Button(vm.asking ? "iPhone Metal 正在推理…" : "在 iPhone 上零重学提问") {
+                    Button(vm.asking ? "iPhone 本地引擎正在推理…" : "在 iPhone 上零重学提问") {
                         dismissQuestionKeyboard()
                         Task { await vm.ask(vm.question) }
                     }
@@ -505,7 +529,7 @@ private struct PeerScreen: View {
                         }
                         Text(result.answer).textSelection(.enabled)
                         if !result.display_capsule.isEmpty {
-                            DisclosureGroup("查看本次路由引用的空间观测") {
+                            DisclosureGroup("查看本次路由引用的空间观测", isExpanded: $showCapsule) {
                                 Text(result.display_capsule).font(.footnote)
                             }
                         }
@@ -526,6 +550,9 @@ private struct PeerScreen: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
         }
         .task(id: phase == .active) {
             if phase == .active {

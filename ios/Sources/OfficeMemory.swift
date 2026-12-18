@@ -26,6 +26,23 @@ actor OfficeMemory {
         engine?.close()
     }
 
+    /// Executes heavy C++ `ChronosBrain` / `libchronos_infer` / `libchronos_learn` work on a dedicated
+    /// 8 MiB stack thread rather than Swift Concurrency's 512 KiB cooperative thread stack.
+    private static func runOn8MBStack<T: Sendable>(
+        _ work: @Sendable @escaping () throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let thread = Thread {
+                let result = Result { try work() }
+                continuation.resume(with: result)
+            }
+            thread.name = "com.atomgradient.rokidpeer.engine-8mb"
+            thread.stackSize = 8 * 1024 * 1024
+            thread.qualityOfService = .userInitiated
+            thread.start()
+        }
+    }
+
     private static func resolveOnDeviceModelSpec() -> String {
         let docs = PeerIdentityStore.documentsDir
         let fm = FileManager.default
@@ -44,7 +61,7 @@ actor OfficeMemory {
         return docs.appendingPathComponent("Qwen3.5-Chronos-2B-4bit", isDirectory: true).path
     }
 
-    func prepare(pin: String) throws -> LoadedGeneration? {
+    func prepare(pin: String) async throws -> LoadedGeneration? {
         if let existing = engine {
             let gen = existing.currentGeneration
             if gen > 0 {
@@ -64,13 +81,21 @@ actor OfficeMemory {
         values.isExcludedFromBackup = true
         try dir.setResourceValues(values)
 
-        let receiver = try RelayReceiverEngine(
-            stateDirURL: dir,
-            keystoreDirURL: PeerIdentityStore.keystoreDir,
-            modelIdOrPath: Self.resolveOnDeviceModelSpec(),
-            cacheDir: PeerIdentityStore.documentsDir.path,
-            preferMetal: true
-        )
+        let stateDir = dir
+        let ksDir = PeerIdentityStore.keystoreDir
+        let modelSpec = Self.resolveOnDeviceModelSpec()
+        let docsPath = PeerIdentityStore.documentsDir.path
+
+        let receiver = try await Self.runOn8MBStack {
+            try RelayReceiverEngine(
+                stateDirURL: stateDir,
+                keystoreDirURL: ksDir,
+                modelIdOrPath: modelSpec,
+                cacheDir: docsPath,
+                preferMetal: false,
+                maxSeqTokens: 1536
+            )
+        }
         self.engine = receiver
         let gen = receiver.currentGeneration
         if gen > 0 {
@@ -80,7 +105,7 @@ actor OfficeMemory {
         return self.loaded
     }
 
-    func installPortableBundle(_ bundleBytes: Data, expectedGeneration: Int32? = nil) throws -> LoadedGeneration {
+    func installPortableBundle(_ bundleBytes: Data, expectedGeneration: Int32? = nil) async throws -> LoadedGeneration {
         guard let receiver = engine else {
             throw PeerFailure.message("学习核尚未初始化")
         }
@@ -98,10 +123,12 @@ actor OfficeMemory {
         )
         defer { try? FileManager.default.removeItem(at: stagingURL) }
 
-        let report = try receiver.importPortableBundle(
-            from: stagingURL,
-            eagerRehydrateIfModelLoaded: true
-        )
+        let report = try await Self.runOn8MBStack {
+            try receiver.importPortableBundle(
+                from: stagingURL,
+                eagerRehydrateIfModelLoaded: true
+            )
+        }
         let state = LoadedGeneration(
             generation: report.generationId,
             hotHash: report.hotSha256,
@@ -111,18 +138,22 @@ actor OfficeMemory {
         return state
     }
 
-    func ask(_ question: String, scope: RokidViewScope, interval: DateInterval?) throws -> RokidSpatialAnswer {
+    func ask(_ question: String, scope: RokidViewScope, interval: DateInterval?) async throws -> RokidSpatialAnswer {
         guard let receiver = engine else {
             throw PeerFailure.message("等待眼镜配对")
         }
-        let ans = try receiver.ask(
-            question,
-            scope: scope,
-            interval: interval,
-            now: Date(),
-            timeZone: .current,
-            maxNewTokens: 192
-        )
+        let now = Date()
+        let tz = TimeZone.current
+        let ans = try await Self.runOn8MBStack {
+            try receiver.ask(
+                question,
+                scope: scope,
+                interval: interval,
+                now: now,
+                timeZone: tz,
+                maxNewTokens: 192
+            )
+        }
         guard ans.generated_tokens > 0, !ans.finish_reason.isEmpty else {
             throw PeerFailure.message("生成回执缺失")
         }
