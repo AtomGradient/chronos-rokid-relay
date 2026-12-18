@@ -83,16 +83,32 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             let hasVaultIndex = fm.fileExists(atPath: stateDirURL.appendingPathComponent("vault.json").path)
             do {
                 try restoreMetadataWithoutLoadingLLM()
-            } catch let err as NSError where err.code == -403 && !hasVaultIndex {
-                // Pre-Portable-Bundle unindexed raw state copy (no vault.json): preserve in a sidecar backup
-                // directory so the receiver engine initializes cleanly and can import X25519 Portable Bundles.
-                let backupURL = stateDirURL.deletingLastPathComponent()
-                    .appendingPathComponent(stateDirURL.lastPathComponent + ".legacy_unindexed_bak", isDirectory: true)
-                if !fm.fileExists(atPath: backupURL.path) {
-                    try? fm.moveItem(at: stateDirURL, to: backupURL)
-                } else {
-                    try? fm.removeItem(at: stateDirURL)
+            } catch let err where !hasVaultIndex && (
+                (err as NSError).code == -403 ||
+                err.localizedDescription.contains("rc=-403") ||
+                String(describing: err).contains("403")
+            ) {
+                // Pre-Portable-Bundle unindexed raw state copy (no vault.json): move intact to a unique
+                // timestamped read-only backup directory (zero deletion) so 100% of historical state is
+                // preserved while the receiver engine initializes cleanly for X25519 Portable Bundle imports.
+                let stamp = Int(Date().timeIntervalSince1970)
+                var backupURL = stateDirURL.deletingLastPathComponent().appendingPathComponent(
+                    "\(stateDirURL.lastPathComponent).legacy_unindexed_bak_\(stamp)",
+                    isDirectory: true
+                )
+                if fm.fileExists(atPath: backupURL.path) {
+                    backupURL = stateDirURL.deletingLastPathComponent().appendingPathComponent(
+                        "\(stateDirURL.lastPathComponent).legacy_unindexed_bak_\(stamp)_\(UUID().uuidString.prefix(8))",
+                        isDirectory: true
+                    )
                 }
+                try fm.moveItem(at: stateDirURL, to: backupURL)
+                if let items = try? fm.contentsOfDirectory(at: backupURL, includingPropertiesForKeys: [.isRegularFileKey]) {
+                    for item in items {
+                        try? fm.setAttributes([.posixPermissions: NSNumber(value: Int16(0o444))], ofItemAtPath: item.path)
+                    }
+                }
+                try? fm.setAttributes([.posixPermissions: NSNumber(value: Int16(0o555))], ofItemAtPath: backupURL.path)
                 try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
                 wireGeneration = 0
                 wireHotSha256 = ""

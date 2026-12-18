@@ -254,7 +254,19 @@ final class RokidRelayCoreTests: XCTestCase {
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("rokid_relay_test_unindexed_\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: tmp) }
+        defer {
+            if let entries = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) {
+                for entry in entries where entry.lastPathComponent.contains(".legacy_unindexed_bak_") {
+                    try? fm.setAttributes([.posixPermissions: NSNumber(value: Int16(0o755))], ofItemAtPath: entry.path)
+                    if let sub = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil) {
+                        for f in sub {
+                            try? fm.setAttributes([.posixPermissions: NSNumber(value: Int16(0o644))], ofItemAtPath: f.path)
+                        }
+                    }
+                }
+            }
+            try? fm.removeItem(at: tmp)
+        }
 
         let legacyState = tmp.appendingPathComponent("Rokid-legacy", isDirectory: true)
         let iphoneKS = tmp.appendingPathComponent("ChronosKeystore", isDirectory: true)
@@ -277,8 +289,10 @@ final class RokidRelayCoreTests: XCTestCase {
         XCTAssertEqual(receiver.currentGeneration, 0)
         let envVal = ProcessInfo.processInfo.environment["CHRONOS_KEYSTORE_DIR"]
         XCTAssertEqual(envVal, iphoneKS.path)
-        let backupDir = tmp.appendingPathComponent("Rokid-legacy.legacy_unindexed_bak", isDirectory: true)
-        XCTAssertTrue(fm.fileExists(atPath: backupDir.appendingPathComponent("generation_manifest.json").path))
+        let backups = (try fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil))
+            .filter { $0.lastPathComponent.hasPrefix("Rokid-legacy.legacy_unindexed_bak_") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertTrue(fm.fileExists(atPath: backups[0].appendingPathComponent("generation_manifest.json").path))
 
         let iphonePub = try receiver.devicePublicKey()
         let glassesDir = tmp.appendingPathComponent("glasses_hc", isDirectory: true)

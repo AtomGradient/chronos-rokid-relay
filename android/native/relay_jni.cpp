@@ -11,6 +11,7 @@
 #include "state_io_lock.h"
 
 #include <jni.h>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -78,6 +79,7 @@ extern "C" JNIEXPORT jstring JNICALL RELAY_JNI(exportPortableBundle)(
     try {
         Text dir(env, state_dir), key(env, owner_key), out(env, bundle_out_path), peer(env, recipient_pubkey);
 
+        ::setenv("TMPDIR", dir.ptr, 1);
         ChronosLearnConfig cfg{};
         check_rc(chronos_learn_config_init_default(&cfg), "chronos_learn_config_init_default");
         cfg.tier_kind = CHRONOS_LEARN_TIER_MAX;
@@ -86,7 +88,7 @@ extern "C" JNIEXPORT jstring JNICALL RELAY_JNI(exportPortableBundle)(
         cfg.max_hot_slots = 128;
         cfg.max_cold_records = 8192;
         cfg.max_cold_bytes = 32ULL * 1024ULL * 1024ULL;
-        cfg.state_dir_optional_utf8 = dir.ptr;
+        cfg.state_dir_optional_utf8 = nullptr;
         cfg.owner_key_utf8 = key.ptr;
         cfg.projection_key_utf8 = nullptr;
         cfg.sketch_key_utf8 = nullptr;

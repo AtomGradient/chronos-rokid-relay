@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <chrono>
 #include <climits>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -77,6 +78,7 @@ struct Session {
         if (chronos_learn_abi_version() < CHRONOS_LEARN_ABI_VERSION) {
             throw std::runtime_error("libchronos_learn ABI 版本不兼容");
         }
+        ::setenv("TMPDIR", path, 1);
         ChronosLearnConfig cfg{};
         check(chronos_learn_config_init_default(&cfg), "初始化学习配置");
         cfg.tier_kind = CHRONOS_LEARN_TIER_MAX;
@@ -85,7 +87,9 @@ struct Session {
         cfg.max_hot_slots = 128;
         cfg.max_cold_records = 8192;
         cfg.max_cold_bytes = 32ULL * 1024ULL * 1024ULL;
-        cfg.state_dir_optional_utf8 = path;
+        // Enable cold paging before loading an existing generation so V9CX v2 mounts directly via pread
+        // without unpaged pre-loading or /tmp spill on Android app UIDs.
+        cfg.state_dir_optional_utf8 = nullptr;
         cfg.owner_key_utf8 = owner_key;
         // Leave projection_key_utf8 and sketch_key_utf8 NULL so libchronos_learn derives them
         // deterministically via HKDF-SHA256 from owner_key (matching chronos_learn_import_portable_bundle).
