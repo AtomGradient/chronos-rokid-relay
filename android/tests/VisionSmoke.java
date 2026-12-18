@@ -5,9 +5,14 @@ package com.atomgradient.rokidvision;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Process;
+import android.provider.MediaStore;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -103,6 +108,27 @@ public final class VisionSmoke extends Instrumentation {
                     recipient.trim()
                 );
                 require(bundleOut.isFile() && bundleOut.length() > 256, "portable bundle export empty");
+                long exportedBytes = bundleOut.length();
+                String publishedPath = bundleOut.getAbsolutePath();
+                ContentResolver resolver = target.getContentResolver();
+                resolver.delete(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                    new String[]{"rokid-portable.v9b"}
+                );
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "rokid-portable.v9b");
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri dlUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (dlUri != null) {
+                    try (java.io.OutputStream os = resolver.openOutputStream(dlUri)) {
+                        require(os != null, "MediaStore output stream null");
+                        Files.copy(bundleOut.toPath(), os);
+                    }
+                    Files.deleteIfExists(bundleOut.toPath());
+                    publishedPath = "/sdcard/Download/rokid-portable.v9b";
+                }
                 JSONObject meta = new JSONObject(metaJson);
                 handle = Engine.openStore(target, live);
                 JSONArray rows = Engine.extractMemoryItems(Engine.memories(handle, 8));
@@ -116,8 +142,8 @@ public final class VisionSmoke extends Instrumentation {
                 result.putString("generation_id", Integer.toString(meta.getInt("generation_id")));
                 result.putString("hot_sha256", meta.getString("hot_sha256"));
                 result.putString("cold_sha256", meta.getString("cold_sha256"));
-                result.putString("bundle_path", bundleOut.getAbsolutePath());
-                result.putString("bundle_bytes", Long.toString(bundleOut.length()));
+                result.putString("bundle_path", publishedPath);
+                result.putString("bundle_bytes", Long.toString(exportedBytes));
                 result.putString("recipient_pubkey", recipient.trim());
                 result.putString("result", "pass");
                 finish(Activity.RESULT_OK, result);
