@@ -109,12 +109,12 @@ public final class PeerSyncService extends Service {
         super.onCreate();
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(
-            new NotificationChannel(CHANNEL, "眼镜记忆同步", NotificationManager.IMPORTANCE_LOW)
+            new NotificationChannel(CHANNEL, "眼镜与手机同步", NotificationManager.IMPORTANCE_LOW)
         );
         syncNotification = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("视野记忆")
-            .setContentText("已就绪，热点可用时加密同步 Portable Bundle 到配对的 iPhone")
+            .setContentText("已就绪，手机热点可用时自动加密同步画面记录到配对的 iPhone")
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build();

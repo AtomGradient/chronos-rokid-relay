@@ -107,11 +107,11 @@ actor OfficeMemory {
 
     func installPortableBundle(_ bundleBytes: Data, expectedGeneration: Int32? = nil) async throws -> LoadedGeneration {
         guard let receiver = engine else {
-            throw PeerFailure.message("学习核尚未初始化")
+            throw PeerFailure.message("还没准备好，请稍后再试")
         }
         if let expectedGeneration {
             guard expectedGeneration >= (loaded?.generation ?? 0) else {
-                throw PeerFailure.message("拒绝旧一代学习状态")
+                throw PeerFailure.message("收到的记录比手机上的更旧，已忽略")
             }
         }
 
@@ -155,7 +155,7 @@ actor OfficeMemory {
             )
         }
         guard ans.generated_tokens > 0, !ans.finish_reason.isEmpty else {
-            throw PeerFailure.message("生成回执缺失")
+            throw PeerFailure.message("这次没有得到回答，请再问一次")
         }
         return ans
     }

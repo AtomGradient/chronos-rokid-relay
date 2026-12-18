@@ -17,7 +17,7 @@ public final class SyncActivity extends Activity {
         TextView view = new TextView(this);
         view.setGravity(Gravity.CENTER);
         view.setTextSize(22);
-        view.setText("眼镜记忆同步 (Chronos v0.6.17)\n相机已关闭 · Portable Bundle 就绪");
+        view.setText("眼镜与手机同步\n相机已关闭 · 画面记录已准备好同步到手机");
         setContentView(view);
     }
 

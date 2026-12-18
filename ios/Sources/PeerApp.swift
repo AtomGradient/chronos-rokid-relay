@@ -225,7 +225,7 @@ final class PeerModel: ObservableObject {
                 let loaded = try await office.installPortableBundle(bundleData, expectedGeneration: nil)
                 generation = loaded.generation
                 updated = Date()
-                status = "已导入 X25519 Portable Bundle"
+                status = "已同步眼镜最新画面记录"
                 issue = nil
                 record([
                     "chronos_kit_version": "0.6.17",
@@ -325,9 +325,9 @@ final class PeerModel: ObservableObject {
             } catch {
                 if Task.isCancelled { return }
                 if generation > 0 {
-                    status = "本机记忆已就绪（无线待机）"
+                    status = "画面记录已就绪（眼镜暂未无线连接）"
                 } else {
-                    status = "无线连接待恢复"
+                    status = "正在等待眼镜无线连接"
                     issue = error.localizedDescription
                 }
                 record(["last_sync_error": error.localizedDescription, "generation": generation])
@@ -343,7 +343,7 @@ final class PeerModel: ObservableObject {
     private func sync(using t: PeerTransport, trigger: String) async throws {
         let remote = try await t.fetchStatus()
         guard remote.generation_id > 0, remote.bundle_bytes > 0 else {
-            status = "已连接眼镜（暂无新观测）"
+            status = "已连接眼镜（暂无新画面）"
             issue = nil
             return
         }
@@ -355,7 +355,7 @@ final class PeerModel: ObservableObject {
         if await office.loaded != expected {
             let start = Date()
             guard generation <= remote.generation_id else {
-                throw PeerFailure.message("眼镜返回了更早的学习状态")
+                throw PeerFailure.message("眼镜发来的记录比手机上的更旧，已忽略")
             }
             let bundleData = try await t.downloadPortableBundle(
                 expectedBytes: remote.bundle_bytes,
@@ -382,7 +382,7 @@ final class PeerModel: ObservableObject {
             ])
         }
         generation = max(generation, remote.generation_id)
-        status = "已通过 Wi-Fi 同步 Portable Bundle"
+        status = "已同步眼镜最新画面记录"
         issue = nil
     }
 
@@ -478,6 +478,62 @@ struct RokidPeerApp: App {
     }
 }
 
+private extension RokidViewScope {
+    /// Everyday wording shown on screen; `rawValue` stays the stable protocol value.
+    var displayName: String {
+        switch self {
+        case .free: return "不限时间"
+        case .current: return "刚刚看到的"
+        case .history: return "最近一小时"
+        case .interval: return "自选时段"
+        }
+    }
+}
+
+/// Turns the glasses' structured observation lines into plain, readable rows for the screen.
+private enum ObservationDisplay {
+    static let emptyFrameText = "本帧未检出实体"
+
+    static func friendlyEntity(_ text: String) -> String {
+        text == emptyFrameText ? "眼前暂无可识别的物品" : text
+    }
+
+    /// Returns (rows with recognized items, number of frames without recognizable items).
+    static func rows(from capsule: String) -> (items: [String], emptyFrames: Int) {
+        var items: [String] = []
+        var empty = 0
+        for rawLine in capsule.split(separator: "\n") {
+            let line = String(rawLine)
+            guard line.hasPrefix("[RECORD"), let close = line.firstIndex(of: "]") else { continue }
+            let header = line[line.startIndex..<close]
+            let body = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            var clock = ""
+            if let r = header.range(of: "local_time=") {
+                let rest = header[r.upperBound...]
+                let value = rest.split(separator: "|").first.map(String.init) ?? String(rest)
+                let parts = value.trimmingCharacters(in: .whitespaces).split(separator: " ")
+                if parts.count >= 2 { clock = String(parts[1]) }
+            }
+            if body == emptyFrameText {
+                empty += 1
+            } else if !body.isEmpty {
+                items.append(clock.isEmpty ? body : "\(clock)  \(body)")
+            }
+        }
+        return (items, empty)
+    }
+
+    static func answerText(_ raw: String) -> AttributedString {
+        let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: raw, options: opts)) ?? AttributedString(raw)
+    }
+
+    static func zoneName(_ identifier: String) -> String {
+        TimeZone(identifier: identifier)?
+            .localizedName(for: .generic, locale: Locale(identifier: "zh_CN")) ?? identifier
+    }
+}
+
 private struct PeerScreen: View {
     @ObservedObject var vm: PeerModel
     @FocusState private var editingQuestion: Bool
@@ -491,46 +547,54 @@ private struct PeerScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("眼镜记忆接力 (ChronosKit v0.6.17)") {
-                    LabeledContent("无线连接", value: vm.status)
+                Section("眼镜连接与画面同步") {
+                    LabeledContent("连接状态", value: vm.status)
                     if vm.generation > 0 {
-                        LabeledContent("已接力记忆代际", value: "第 \(vm.generation) 代")
+                        LabeledContent("同步进度", value: "已同步至眼镜第 \(vm.generation) 次保存")
                     }
                     if let d = vm.updated {
-                        LabeledContent("同步时刻") { Text(d, style: .time) }
+                        LabeledContent("上次同步") { Text(d, style: .time) }
                     }
                     if !vm.devicePubkeyToken.isEmpty {
-                        LabeledContent("本机 X25519 公钥", value: "已就绪 (256-bit X25519)")
+                        LabeledContent("加密配对状态", value: "安全配对已就绪")
                     }
                 }
-                Section("询问眼镜第一视角看到的环境") {
-                    Picker("记忆范围", selection: $vm.scope) {
-                        ForEach(RokidViewScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Section("问问眼镜看到了什么") {
+                    Picker("查找范围", selection: $vm.scope) {
+                        ForEach(RokidViewScope.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
                     if vm.scope == .interval {
                         DatePicker("开始", selection: $vm.windowStart)
                         DatePicker("结束", selection: $vm.windowEnd)
                     }
-                    TextField("输入问题（如：钥匙或工牌最后出现在哪？）", text: $vm.question, axis: .vertical)
+                    TextField("想问什么？例如：我的钥匙最后放在哪里了？", text: $vm.question, axis: .vertical)
                         .focused($editingQuestion)
                         .submitLabel(.done)
                         .onSubmit(dismissQuestionKeyboard)
                         .accessibilityIdentifier("vision.question")
-                    Button(vm.asking ? "iPhone 本地引擎正在推理…" : "在 iPhone 上零重学提问") {
+                    Button(vm.asking ? "正在查找并思考…" : "开始提问") {
                         dismissQuestionKeyboard()
                         Task { await vm.ask(vm.question) }
                     }
                     .disabled(vm.asking || vm.generation == 0 || vm.question.isEmpty)
                 }
                 if let result = vm.answer {
-                    Section("回答 · 第 \(vm.answerGeneration) 代") {
+                    Section("回答") {
+                        Text(ObservationDisplay.answerText(result.answer)).textSelection(.enabled)
                         if let zone = result.timeZoneIdentifier {
-                            LabeledContent("回答时区", value: zone)
+                            LabeledContent("时间显示", value: ObservationDisplay.zoneName(zone))
                         }
-                        Text(result.answer).textSelection(.enabled)
-                        if !result.display_capsule.isEmpty {
-                            DisclosureGroup("查看本次路由引用的空间观测", isExpanded: $showCapsule) {
-                                Text(result.display_capsule).font(.footnote)
+                        let rows = ObservationDisplay.rows(from: result.display_capsule)
+                        if !rows.items.isEmpty || rows.emptyFrames > 0 {
+                            DisclosureGroup("查看刚才拍到的相关画面记录", isExpanded: $showCapsule) {
+                                ForEach(Array(rows.items.enumerated()), id: \.offset) { _, row in
+                                    Text(row).font(.footnote)
+                                }
+                                if rows.emptyFrames > 0 {
+                                    Text("另有 \(rows.emptyFrames) 次画面中暂无可识别的物品")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

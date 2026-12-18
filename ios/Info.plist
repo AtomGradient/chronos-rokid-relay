@@ -13,7 +13,7 @@
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>UILaunchScreen</key><dict/>
-<key>NSLocalNetworkUsageDescription</key><string>通过本地无线网络连接已配对的 Rokid 眼镜，接收端侧 X25519 加密 Portable Bundle 学习记忆。</string>
-<key>NSBluetoothAlwaysUsageDescription</key><string>接收已配对眼镜的低功耗同步唤醒通知，让手机在锁屏后台也能通过个人热点拉取最新空间记忆。</string>
+<key>NSLocalNetworkUsageDescription</key><string>通过本地无线网络连接已配对的 Rokid 眼镜，加密同步眼镜记录的画面信息。</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>让手机在锁屏时也能收到眼镜的同步提醒，及时同步最新的画面记录。</string>
 <key>UIBackgroundModes</key><array><string>bluetooth-central</string></array>
 </dict></plist>

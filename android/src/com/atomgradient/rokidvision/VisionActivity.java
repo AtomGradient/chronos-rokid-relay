@@ -46,7 +46,15 @@ public final class VisionActivity extends Activity {
     private volatile long lastArrival;
     private int frames;
     private int restoredGen;
+    private boolean paired;
     private String lastText = "";
+
+    private static final String EMPTY_FRAME = "本帧未检出实体";
+
+    /** Everyday wording for the HUD; stored observations keep their original text. */
+    private static String friendly(String text) {
+        return EMPTY_FRAME.equals(text) ? "眼前暂无可识别的物品" : text;
+    }
     private RokidCamera.Listener capture;
 
     @Override
@@ -62,6 +70,7 @@ public final class VisionActivity extends Activity {
         entities = line(30);
         history = line(15);
         status.setText("正在打开视野记忆");
+        paired = LocalRelay.readPairedReceiverPubkey(this) != null;
         ScrollView scroll = new ScrollView(this);
         scroll.addView(entities);
         page.addView(status);
@@ -78,7 +87,7 @@ public final class VisionActivity extends Activity {
                 String previous = "";
                 for (int i = 0; i < items.length(); i++) {
                     String cand = items.getJSONObject(i).getString("text");
-                    if (!cand.isEmpty() && !"本帧未检出实体".equals(cand)) {
+                    if (!cand.isEmpty() && !EMPTY_FRAME.equals(cand)) {
                         previous = cand;
                         break;
                     }
@@ -93,7 +102,7 @@ public final class VisionActivity extends Activity {
                     restoredGen = gen;
                     lastText = restoredText;
                     if (!restoredText.isEmpty()) {
-                        history.setText("上次观测  " + restoredText);
+                        history.setText("上次看到  " + friendly(restoredText));
                         Log.i("FieldVision", "restored_observation");
                     }
                     reconcile();
@@ -170,13 +179,17 @@ public final class VisionActivity extends Activity {
         if (!engineReady || memoryFailure || !foreground) return;
         if (!worn) {
             stopCapture();
+            final String hint = paired
+                ? "已与手机配对  ·  戴上眼镜自动记录眼前画面"
+                : "戴上眼镜自动记录眼前画面";
             if (!lastText.isEmpty()) {
-                status.setText("视野记忆 · Chronos v0.6.17" + (restoredGen > 0 ? " · 第 " + restoredGen + " 代" : ""));
-                entities.setText(lastText);
-                history.setText("X25519 加密接力就绪  ·  佩戴后自动续采当前视野");
+                status.setText(restoredGen > 0 ? "视野记忆 · 已保存 " + restoredGen + " 次" : "视野记忆");
+                entities.setText(friendly(lastText));
+                history.setText(hint);
             } else {
-                status.setText("等待佩戴 · Chronos v0.6.17");
+                status.setText("视野记忆 · 等待佩戴");
                 entities.setText("");
+                history.setText(hint);
             }
             return;
         }
@@ -228,9 +241,9 @@ public final class VisionActivity extends Activity {
                 main.post(() -> {
                     if (token != epoch || destroyed) return;
                     lastText = text;
-                    entities.setText(text);
-                    status.setText("当前视野");
-                    history.setText("本机学习中  ·  双击镜腿返回");
+                    entities.setText(friendly(text));
+                    status.setText("视野记忆 · 正在记录");
+                    history.setText("画面只在眼镜上识别  ·  双击镜腿返回");
                     if (++frames == 1 || frames % 10 == 0) {
                         Log.i("FieldVision", "live_frames=" + frames + " input=640x640 elapsed_ms=" + cost);
                     }
@@ -296,7 +309,7 @@ public final class VisionActivity extends Activity {
             if (destroyed || memoryFailure) return;
             memoryFailure = true;
             stopCapture();
-            status.setText("本机学习已暂停");
+            status.setText("记录已暂停");
             entities.setText(e.getMessage());
             history.setText("请退出后重新打开");
         });

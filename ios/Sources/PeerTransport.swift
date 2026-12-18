@@ -76,7 +76,7 @@ final class PeerTransport {
               RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(resolvedHost),
               config.tlsPin.count == 64,
               config.tlsPin.allSatisfy({ $0.isHexDigit }) else {
-            throw PeerFailure.message("无线配对配置无效（仅允许本地热点/局域网地址与 64 位证书指纹）")
+            throw PeerFailure.message("配对信息无效，请重新连接眼镜进行配对")
         }
         self.base = url
         self.authorizationHeader = try RokidRelayCrypto.deriveWiFiBearerAuthorization(
@@ -114,10 +114,10 @@ final class PeerTransport {
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            throw PeerFailure.message("眼镜暂未返回学习包 (HTTP \(code))")
+            throw PeerFailure.message("眼镜暂时无法提供画面记录（\(code)）")
         }
         guard data.count <= limit, !exact || data.count == limit else {
-            throw PeerFailure.message("学习包传输长度不匹配")
+            throw PeerFailure.message("画面记录传输不完整，请稍后重试")
         }
         return data
     }
@@ -128,7 +128,7 @@ final class PeerTransport {
         guard status.generation_id >= 0,
               status.bundle_bytes >= 0,
               status.bundle_bytes <= Self.maxBundleBytes else {
-            throw PeerFailure.message("眼镜返回的同步状态头部无效")
+            throw PeerFailure.message("眼镜返回的同步信息无效")
         }
         return status
     }
@@ -136,12 +136,12 @@ final class PeerTransport {
     func downloadPortableBundle(expectedBytes: Int, expectedSha256: String) async throws -> Data {
         guard (1...Self.maxBundleBytes).contains(expectedBytes),
               expectedSha256.count == 64 else {
-            throw PeerFailure.message("Portable Bundle 摘要或尺寸超出安全边界")
+            throw PeerFailure.message("收到的画面记录大小异常，已拒绝")
         }
         let raw = try await get("relay/bundle.v9b", limit: expectedBytes, exact: true)
         let actualSha = RokidRelayCrypto.sha256Hex(raw)
         guard actualSha == expectedSha256.lowercased() else {
-            throw PeerFailure.message("Portable Bundle 传输 SHA-256 校验失败")
+            throw PeerFailure.message("画面记录校验失败，已拒绝")
         }
         return raw
     }

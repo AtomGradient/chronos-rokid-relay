@@ -51,7 +51,7 @@ enum PeerIdentityStore {
 
         let token = try RelayReceiverEngine.devicePublicKey(keystoreDirURL: ksDir)
         guard RokidRelayCrypto.isValidDevicePubkeyToken(token) else {
-            throw PeerFailure.message("生成的本机 X25519 公钥令牌格式无效")
+            throw PeerFailure.message("加密配对信息生成失败，请重新打开应用")
         }
         try Data((token + "\n").utf8).write(
             to: publicKeyFileURL,

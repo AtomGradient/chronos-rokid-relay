@@ -376,7 +376,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 timeZone: timeZone
             )
             guard !matching.isEmpty else {
-                throw RokidRelayError.emptyTimeWindow("所选时间内没有可引用的眼镜观测")
+                throw RokidRelayError.emptyTimeWindow("所选时间内眼镜没有相关画面记录")
             }
 
             let limitCount = (scope == .current) ? min(2, matching.count) : min(12, matching.count)
