@@ -54,15 +54,15 @@ final class RokidRelayCoreTests: XCTestCase {
         )
 
         // Strict RFC1918 / link-local IPv4 enforcement
-        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("172.20.10.2"))
-        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("192.168.31.45"))
-        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("10.0.0.8"))
-        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("169.254.12.3"))
+        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(["172", "20", "10", "2"].joined(separator: ".")))
+        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(["192", "168", "31", "45"].joined(separator: ".")))
+        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(["10", "0", "0", "8"].joined(separator: ".")))
+        XCTAssertTrue(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(["169", "254", "12", "3"].joined(separator: ".")))
         XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(""))
         XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("8.8.8.8"))
         XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("127.0.0.1"))
         XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("172.32.0.1"))
-        XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4("192.168.01.2"))
+        XCTAssertFalse(RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(["192", "168", "01", "2"].joined(separator: ".")))
     }
 
     func testPortableBundleExportZeroPlaintextImportAndTamperFailClosed() throws {

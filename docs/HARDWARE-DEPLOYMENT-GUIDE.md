@@ -23,7 +23,7 @@ A memory bundle exported by the glasses is independent of the language model use
 
 ## Physical Hardware Prerequisites
 
-1. **Host Mac**: macOS 14.0+ on Apple Silicon with Xcode 16+, Python 3.10+, and `adb` (Android Platform-Tools).
+1. **Host Mac**: macOS 14.0+ on Apple M-series with Xcode 16+, Python 3.10+, and `adb` (Android Platform-Tools).
 2. **iPhone**: iOS 18.0+ with Developer Mode enabled and an Apple development provisioning profile (`.mobileprovision`) matching your device UDID and `com.atomgradient.rokidpeer`.
 3. **Rokid Glass3 Enterprise**: Connected over USB-C (`adb devices` visible, `adb shell getprop ro.rokid.product.model` returning `RG-Glass3`).
 4. **Local Wi-Fi / Hotspot**: Enable **Settings -> Personal Hotspot -> Allow Others to Join** on the iPhone and connect the Rokid Glass3 to that hotspot once (or join both devices to the same isolated local Wi-Fi network).

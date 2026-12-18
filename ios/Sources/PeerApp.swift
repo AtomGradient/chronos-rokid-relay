@@ -581,6 +581,9 @@ private struct PeerScreen: View {
                 if let result = vm.answer {
                     Section("回答") {
                         Text(ObservationDisplay.answerText(result.answer)).textSelection(.enabled)
+                        if result.zero_gate_active {
+                            LabeledContent("隐私状态", value: "未调用个人记忆（隐私保护）")
+                        }
                         if let zone = result.timeZoneIdentifier {
                             LabeledContent("时间显示", value: ObservationDisplay.zoneName(zone))
                         }

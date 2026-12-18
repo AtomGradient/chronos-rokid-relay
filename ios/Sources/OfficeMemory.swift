@@ -16,7 +16,7 @@ struct LoadedGeneration: Equatable {
 /// Pure `ChronosKit v0.6.17` iPhone companion memory actor.
 ///
 /// Wraps `RelayReceiverEngine` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`)
-/// with zero private C/C++ headers, storing encrypted `H/C` generations under iOS `ApplicationSupport`
+/// with zero private C/C++ headers, storing On-Device Encrypted Memory generations under iOS `ApplicationSupport`
 /// (`FileProtectionType.completeUntilFirstUserAuthentication`, excluded from iCloud backups).
 actor OfficeMemory {
     private var engine: RelayReceiverEngine?

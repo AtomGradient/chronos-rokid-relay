@@ -26,7 +26,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.UUID;
 
-/** Public fixtures only. Verifies two-process H/C persistence + X25519 Portable Bundle roundtrip on Glass3. */
+/** Public fixtures only. Verifies two-process On-Device Encrypted Memory persistence + X25519 Portable Bundle roundtrip on Glass3. */
 public final class VisionSmoke extends Instrumentation {
     private Bundle args;
 
@@ -193,7 +193,7 @@ public final class VisionSmoke extends Instrumentation {
             } else {
                 JSONArray items = Engine.extractMemoryItems(Engine.memories(handle, 16));
                 require(contains(items, "杯子 ×1") && contains(items, "公交车 ×1") && contains(items, "本帧未检出实体"),
-                    "restored H/C is missing an observed scene: " + items);
+                    "restored On-Device Encrypted Memory is missing an observed scene: " + items);
                 for (int i = 0; i < items.length(); i++) {
                     JSONObject row = items.getJSONObject(i);
                     require(row.getString("source").equals("camera:rokid") && row.getString("modality").equals("vision"),
@@ -210,7 +210,7 @@ public final class VisionSmoke extends Instrumentation {
                 } catch (IllegalStateException expected) {
                     refused = true;
                 }
-                require(refused, "other owner opened H/C");
+                require(refused, "other owner opened On-Device Encrypted Memory");
 
                 // Portable Bundle export + import + wrong-recipient negative gate
                 File ksReceiver = new File(dir, "ks-receiver");
@@ -268,7 +268,7 @@ public final class VisionSmoke extends Instrumentation {
                     } catch (IllegalStateException expected) {
                         tamperRefused = true;
                     }
-                    require(tamperRefused, "damaged H/C admitted");
+                    require(tamperRefused, "damaged On-Device Encrypted Memory admitted");
                 }
 
                 result.putString("portable_bundle_roundtrip", "pass");

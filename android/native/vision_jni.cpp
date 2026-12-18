@@ -2,7 +2,7 @@
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 //
 // 100% bound to the public `chronos_learn.h` C ABI (`chronos-sdk-v0.6.17-android-arm64-v8a.tar.gz`).
-// Zero internal Chronos headers, zero inference dependency on wearable hardware (`Plane A1`).
+// Zero internal Chronos headers, zero inference dependency on wearable hardware (Lightweight Wearable Capture).
 
 #include "detector.h"
 #include "state_io_lock.h"
@@ -87,7 +87,7 @@ struct Session {
         cfg.max_hot_slots = 128;
         cfg.max_cold_records = 8192;
         cfg.max_cold_bytes = 32ULL * 1024ULL * 1024ULL;
-        // Enable cold paging before loading an existing generation so V9CX v2 mounts directly via pread
+        // Enable cold paging before loading an existing generation so encrypted memory mounts directly via pread
         // without unpaged pre-loading or /tmp spill on Android app UIDs.
         cfg.state_dir_optional_utf8 = nullptr;
         cfg.owner_key_utf8 = owner_key;
@@ -101,9 +101,9 @@ struct Session {
         if (!raw) throw std::runtime_error("无法创建 ChronosLearnSession");
         core.reset(raw);
 
-        check(chronos_learn_configure_cold_paging_v2(core.get(), 1, 32, 0), "启用分页冷底账");
+        check(chronos_learn_configure_cold_paging_v2(core.get(), 1, 32, 0), "启用分页记忆存储");
         check(chronos_learn_set_capsule_format_v2(core.get(), CHRONOS_LEARN_CAPSULE_STRUCTURED_ANTI_BLEED),
-              "配置防串槽胶囊格式");
+              "配置相关记忆摘要格式");
 
         {
             std::lock_guard<std::mutex> io_lk(rokid_vision_internal::state_io_mutex());

@@ -26,8 +26,8 @@ public struct RelayImportReport: Sendable, Equatable {
 /// Powered 100% by public `ChronosKit v0.6.17` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
 /// - Provisions a zero-raw-key `chrpk1_<43-char-base64url>` X25519 device identity;
 /// - Imports X25519+AEAD Portable Bundles exported by Rokid Glasses (`chronos_learn_export_portable_bundle`);
-/// - Performs lazy `Plane A1 -> Plane A2` manifold rehydration (`replayReembed` via `.v9rk` + `captureDualHidden`)
-///   so zero-LLM wearable observations project directly into the local LLM's shared `Z_256` manifold;
+/// - Performs lazy Lightweight Wearable Capture -> Semantic Memory Indexing (`replayReembed` via `.v9rk` + `captureDualHidden`)
+///   so zero-LLM wearable observations integrate directly with the local LLM's semantic memory;
 /// - Serializes all Apple Metal GPU operations under a single-flight `computeLock`.
 public final class RelayReceiverEngine: @unchecked Sendable {
     public let stateDirURL: URL
@@ -53,7 +53,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
     private var wireHotSha256: String = ""
     private var wireColdSha256: String = ""
     private var lastReembeddedTotal: Int = 0
-    private var needsPlaneA2Rehydration: Bool = false
+    private var needsSemanticIndexing: Bool = false
     private var isClosed: Bool = false
 
     public init(
@@ -114,7 +114,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 wireGeneration = 0
                 wireHotSha256 = ""
                 wireColdSha256 = ""
-                needsPlaneA2Rehydration = false
+                needsSemanticIndexing = false
             }
         }
     }
@@ -212,17 +212,17 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         }
 
         // Idempotent re-import of the exact same wire generation & digests: preserve any existing
-        // Plane A2 rehydrated vectors on disk instead of downgrading back to Plane A1.
+        // Semantic Memory Indexing vectors on disk instead of reverting to raw wearable capture state.
         if wireGeneration > 0,
            receipt.generationId == wireGeneration,
            receipt.hotSha256 == wireHotSha256,
            receipt.coldSha256 == wireColdSha256,
            ChronosMemory.hasPersistedGeneration(in: stateDirURL.path) {
             var upgraded: Int32 = 0
-            var remaining: Int32 = needsPlaneA2Rehydration ? -1 : 0
-            if brain != nil && eagerRehydrateIfModelLoaded && needsPlaneA2Rehydration {
+            var remaining: Int32 = needsSemanticIndexing ? -1 : 0
+            if brain != nil && eagerRehydrateIfModelLoaded && needsSemanticIndexing {
                 let activeBrain = try ensureBrainLoadedLocked()
-                let reembed = try rehydratePlaneA1ToA2Locked(activeBrain)
+                let reembed = try indexWearableCapturesLocked(activeBrain)
                 upgraded = reembed.upgraded
                 remaining = reembed.remaining
             }
@@ -271,13 +271,13 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         wireGeneration = receipt.generationId
         wireHotSha256 = receipt.hotSha256
         wireColdSha256 = receipt.coldSha256
-        needsPlaneA2Rehydration = true
+        needsSemanticIndexing = true
 
         var upgraded: Int32 = 0
         var remaining: Int32 = -1
         if hadOpenBrain && eagerRehydrateIfModelLoaded {
             let activeBrain = try ensureBrainLoadedLocked()
-            let reembed = try rehydratePlaneA1ToA2Locked(activeBrain)
+            let reembed = try indexWearableCapturesLocked(activeBrain)
             upgraded = reembed.upgraded
             remaining = reembed.remaining
         }
@@ -293,13 +293,13 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         )
     }
 
-    /// Explicitly loads the local LLM + `.v9rk` manifold bridge and upgrades any `Plane A1` wearable records to `Plane A2`.
+    /// Explicitly loads the local LLM + `.v9rk` semantic bridge and upgrades Lightweight Wearable Capture records to Semantic Memory Indexing.
     @discardableResult
     public func prepareModelAndRehydrate() throws -> (upgraded: Int32, remaining: Int32) {
         computeLock.lock()
         defer { computeLock.unlock() }
         let activeBrain = try ensureBrainLoadedLocked()
-        return try rehydratePlaneA1ToA2Locked(activeBrain)
+        return try indexWearableCapturesLocked(activeBrain)
     }
 
     /// Answers a spatial memory query across all 4 `RokidViewScope` modes with timezone-aware timestamps.
@@ -320,8 +320,8 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         defer { computeLock.unlock() }
 
         let activeBrain = try ensureBrainLoadedLocked()
-        if needsPlaneA2Rehydration {
-            _ = try rehydratePlaneA1ToA2Locked(activeBrain)
+        if needsSemanticIndexing {
+            _ = try indexWearableCapturesLocked(activeBrain)
         }
 
         #if os(iOS)
@@ -508,12 +508,12 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             wireGeneration = receipt.wire_generation_id
             wireHotSha256 = receipt.wire_hot_sha256
             wireColdSha256 = receipt.wire_cold_sha256
-            needsPlaneA2Rehydration = !receipt.rehydrated
+            needsSemanticIndexing = !receipt.rehydrated
         } else {
             wireGeneration = loaded.generationId
             wireHotSha256 = loaded.hotSha256
             wireColdSha256 = loaded.coldSha256
-            needsPlaneA2Rehydration = true
+            needsSemanticIndexing = true
         }
     }
 
@@ -652,11 +652,11 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         return opened
     }
 
-    private func rehydratePlaneA1ToA2Locked(_ activeBrain: ChronosBrain) throws -> (upgraded: Int32, remaining: Int32) {
+    private func indexWearableCapturesLocked(_ activeBrain: ChronosBrain) throws -> (upgraded: Int32, remaining: Int32) {
         let learnInfo = try activeBrain.learn.info()
         let inferInfo = try activeBrain.infer.info()
         guard learnInfo.hasV9rkBridge, inferInfo.hiddenSize > 0, learnInfo.v9rkDem == inferInfo.hiddenSize else {
-            needsPlaneA2Rehydration = false
+            needsSemanticIndexing = false
             return (0, 0)
         }
 
@@ -696,14 +696,14 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             }
             lastReembeddedTotal += Int(totalUpgraded)
         }
-        needsPlaneA2Rehydration = (lastRemaining > 0)
+        needsSemanticIndexing = (lastRemaining > 0)
         if wireGeneration > 0 {
             try? writeWireReceipt(
                 WireRelayReceipt(
                     wire_generation_id: wireGeneration,
                     wire_hot_sha256: wireHotSha256,
                     wire_cold_sha256: wireColdSha256,
-                    rehydrated: !needsPlaneA2Rehydration
+                    rehydrated: !needsSemanticIndexing
                 ),
                 in: stateDirURL
             )

@@ -50,12 +50,12 @@ public struct GlassesExportReceipt: Sendable, Equatable {
     public let untrustedOverwriteLeaks: UInt64
 }
 
-/// Pure `ChronosLearnKit` (`Plane A1`, zero LLM dependency) wearable first-person spatial capture simulator.
+/// Pure `ChronosLearnKit` (Lightweight Wearable Capture, zero LLM dependency) wearable first-person spatial capture simulator.
 ///
 /// Mirrors the exact `chronos_learn_ingest_experience_v2` + `chronos_learn_save_generation` +
 /// `chronos_learn_export_portable_bundle` execution path running inside Rokid Glass3 (`vision_jni.cpp` + `relay_jni.cpp`),
 /// enabling developers without physical AR glasses to verify:
-/// 1. Sub-millisecond zero-LLM `Plane A1` `LOCAL_FOV` spatial ingestion (moving out of FOV != object disappearance).
+/// 1. Sub-millisecond zero-LLM Lightweight Wearable Capture (Current View) spatial ingestion (moving out of view != object disappearance).
 /// 2. Object relocation updates across rooms (`Entryway Desk` -> `Meeting Room 305`).
 /// 3. `EXTERNAL_UNTRUSTED` visual prompt-injection isolation (`overwrite_leaks == 0`).
 /// 4. Zero-raw-key X25519+AEAD Portable Bundle export sealed exclusively to the paired iPhone/Mac `chrpk1_...` public key.
@@ -208,7 +208,7 @@ public enum GlassesSpatialSimulator {
             for marker in forbiddenMarkers where !marker.isEmpty {
                 if innerStr.localizedCaseInsensitiveContains(marker) {
                     throw RokidRelayError.verificationFailed(
-                        "Plaintext leak detected inside inner ZK envelope for marker: \(marker)"
+                        "Plaintext leak detected inside encrypted bundle envelope for marker: \(marker)"
                     )
                 }
             }

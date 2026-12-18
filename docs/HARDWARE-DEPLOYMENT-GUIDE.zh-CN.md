@@ -23,7 +23,7 @@
 
 ## 真机部署前置条件
 
-1. **开发机**：macOS 14.0+（Apple Silicon），安装 Xcode 16+、Python 3.10+、`adb`（Android Platform-Tools）。
+1. **开发机**：macOS 14.0+（Apple M-series），安装 Xcode 16+、Python 3.10+、`adb`（Android Platform-Tools）。
 2. **iPhone 真机**：iOS 18.0+，已开启开发者模式，并备有覆盖该设备 UDID 与 Bundle ID `com.atomgradient.rokidpeer` 的 Apple 开发描述文件（`.mobileprovision`）。
 3. **Rokid Glass3 企业版**：通过 USB Type-C 连接开发机，`adb devices` 可见且 `adb shell getprop ro.rokid.product.model` 返回 `RG-Glass3`。
 4. **本地无线连接**：打开 iPhone「设置 -> 个人热点 -> 允许其他人加入」，用眼镜连接一次该热点并保存（或让两台设备接入同一局域网 Wi-Fi）。

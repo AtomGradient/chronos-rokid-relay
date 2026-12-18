@@ -140,7 +140,7 @@ private func runSimulation(_ opts: CLIOptions) throws {
 
     let iphoneKeystoreURL = rootURL.appendingPathComponent("iphone_keystore", isDirectory: true)
     let attackerKeystoreURL = rootURL.appendingPathComponent("attacker_keystore", isDirectory: true)
-    let glassesStateURL = rootURL.appendingPathComponent("rokid_glasses_plane_a1", isDirectory: true)
+    let glassesStateURL = rootURL.appendingPathComponent("rokid_glasses_state", isDirectory: true)
     let iphoneStateURL = rootURL.appendingPathComponent("iphone_receiver_state", isDirectory: true)
     let attackerStateURL = rootURL.appendingPathComponent("attacker_state", isDirectory: true)
     let bundleURL = rootURL.appendingPathComponent("wire/rokid_gen1.v9b")
@@ -156,17 +156,17 @@ private func runSimulation(_ opts: CLIOptions) throws {
     print("  Receiver pubkey : \(iphonePubkey)")
     print("  BLE Wake UUID16 : \(bleUUID.map { String(format: "%02x", $0) }.joined())")
 
-    print("\n=== [Act 2/5] Simulated Rokid Glasses Zero-LLM Plane A1 Capture & Portable Bundle Seal ===")
+    print("\n=== [Act 2/5] Simulated Rokid Glasses Lightweight Wearable Capture & Portable Bundle Seal ===")
     let exportReceipt = try GlassesSpatialSimulator.captureAndExportPortableBundle(
         glassesStateDir: glassesStateURL,
         bundleOutURL: bundleURL,
         recipientDevicePubkey: iphonePubkey
     )
     try requireCondition(exportReceipt.generationId == 1, "Expected generationId == 1")
-    try requireCondition(exportReceipt.untrustedOverwriteLeaks == 0, "Expected 0 EXTERNAL_UNTRUSTED overwrite leaks")
-    print("  Glasses Gen #1  : active_slots=\(exportReceipt.activeSlotCount), cold_records=\(exportReceipt.coldRecordCount)")
+    try requireCondition(exportReceipt.untrustedOverwriteLeaks == 0, "Expected 0 untrusted overwrite leaks")
+    print("  Glasses Gen #1  : active_slots=\(exportReceipt.activeSlotCount), archived_records=\(exportReceipt.coldRecordCount)")
     print("  Portable Bundle : \(exportReceipt.bundleBytes) B (sha256=\(exportReceipt.bundleSha256.prefix(16))...)")
-    print("  Wire ZK Audit   : PASS (device_x25519_v1, 0 plaintext markers, 0 raw key bytes)")
+    print("  Bundle Audit    : PASS (device_x25519_v1, 0 plaintext markers, 0 raw key bytes)")
 
     print("\n=== [Act 3/5] Unauthorized Device Interception Negative Gate ===")
     try fm.createDirectory(at: attackerKeystoreURL, withIntermediateDirectories: true)
@@ -190,7 +190,7 @@ private func runSimulation(_ opts: CLIOptions) throws {
     )
     print("  Attacker Import : REJECTED fail-closed (rc=\(attackerErrorCode))")
 
-    print("\n=== [Act 4/5] Paired Receiver Unwrap + Lazy Plane A1 -> Plane A2 .v9rk Rehydration ===")
+    print("\n=== [Act 4/5] Paired Receiver Unwrap + Lightweight Wearable Capture -> Semantic Memory Indexing ===")
     var q1AnswerText = ""
     var q2AnswerText = ""
     var q3AnswerText = ""
@@ -214,21 +214,21 @@ private func runSimulation(_ opts: CLIOptions) throws {
         upgradedCount = rehydrated.upgraded
         try requireCondition(
             rehydrated.upgraded >= 4 && rehydrated.remaining == 0,
-            "Expected Plane A1 -> Plane A2 rehydration to upgrade >= 4 records with 0 remaining (got upgraded=\(rehydrated.upgraded), remaining=\(rehydrated.remaining))"
+            "Expected Lightweight Wearable Capture -> Semantic Memory Indexing to upgrade >= 4 records with 0 remaining (got upgraded=\(rehydrated.upgraded), remaining=\(rehydrated.remaining))"
         )
         try requireCondition(
             receiver.currentGeneration == 1 && receiver.currentDigests.hotSha256 == exportReceipt.hotSha256,
-            "Local Plane A1 -> Plane A2 rehydration must preserve wire generation #1 and wire hot digest"
+            "Local Semantic Memory Indexing must preserve wire generation #1 and wire encrypted memory digest"
         )
         let idempotentReimport = try receiver.importPortableBundle(from: bundleURL, eagerRehydrateIfModelLoaded: true)
         try requireCondition(
             idempotentReimport.generationId == 1 && idempotentReimport.upgradedPlaneA2Count == 0,
-            "Idempotent re-import of Gen #1 must preserve Plane A2 state without phantom generation increment"
+            "Idempotent re-import of Gen #1 must preserve indexed memory state without phantom generation increment"
         )
-        print("  Bundle Unwrap   : Gen #\(imported.generationId) verified (hot=\(imported.hotBytes) B, cold=\(imported.coldBytes) B)")
-        print("  Manifold Upgrade: upgraded_to_plane_a2=\(rehydrated.upgraded), remaining_plane_a1=\(rehydrated.remaining)")
+        print("  Bundle Unwrap   : Gen #\(imported.generationId) verified (active=\(imported.hotBytes) B, archive=\(imported.coldBytes) B)")
+        print("  Memory Indexing : indexed_records=\(rehydrated.upgraded), pending_wearable_records=\(rehydrated.remaining)")
 
-        print("\n=== [Act 5/5] Zero-Retraining Spatial Memory Relay Q&A + ZERO_GATE Verification ===")
+        print("\n=== [Act 5/5] Zero-Retraining Spatial Memory Relay Q&A + Privacy Protection Verification ===")
         let q1 = "Where was the silver keychain Key-A7 last seen by the glasses?"
         let ans1 = try receiver.ask(q1, scope: .free, maxNewTokens: opts.maxNewTokens)
         q1AnswerText = ans1.answer
@@ -263,17 +263,17 @@ private func runSimulation(_ opts: CLIOptions) throws {
         let ans3 = try receiver.ask(q3, scope: .free, maxNewTokens: 64)
         q3AnswerText = ans3.answer
         print("  [Q3] \(q3)")
-        print("  [A3] (zero_gate=\(ans3.zero_gate_active), routed_slots=\(ans3.routed_slot_count)) \(ans3.answer)")
+        print("  [A3] (privacy_mode=\(ans3.zero_gate_active ? "No personal memory used (Privacy Protected)" : "memory_used"), routed_slots=\(ans3.routed_slot_count)) \(ans3.answer)")
         try requireCondition(
             ans3.zero_gate_active && ans3.routed_slot_count == 0,
-            "Unrelated general-knowledge question must hit ZERO_GATE (got routed_slots=\(ans3.routed_slot_count))"
+            "Unrelated general-knowledge question must report No personal memory used (Privacy Protected) (got routed_slots=\(ans3.routed_slot_count))"
         )
         try requireCondition(
             ans3.answer.contains("Au"),
             "Q3 answer must mention chemical symbol Au (got: \(ans3.answer))"
         )
 
-        // Also verify bitemporal window scope (`.history`) with timezone formatting
+        // Also verify time-window scope (`.history`) with timezone formatting
         let simNow = ISO8601DateFormatter().date(from: "2026-12-17T09:50:00Z")!
         let historyAns = try receiver.ask(
             "List the items seen in the past hour.",
@@ -318,11 +318,11 @@ private func runSimulation(_ opts: CLIOptions) throws {
         "portable_bundle_bytes": exportReceipt.bundleBytes,
         "portable_bundle_sha256": exportReceipt.bundleSha256,
         "attacker_import_rc": attackerErrorCode,
-        "plane_a2_reembedded_records": upgradedCount,
+        "indexed_memory_records": upgradedCount,
         "untrusted_overwrite_leaks": exportReceipt.untrustedOverwriteLeaks,
         "keys_recall": q1AnswerText,
         "badge_recall": q2AnswerText,
-        "zero_gate_control": q3AnswerText,
+        "privacy_protected_control": q3AnswerText,
     ]
     if let jsonBytes = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys]),
        let jsonStr = String(data: jsonBytes, encoding: .utf8) {

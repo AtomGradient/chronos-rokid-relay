@@ -12,7 +12,7 @@ A cross-device spatial memory sample for Rokid Glass3 (Android `arm64-v8a`) and 
 
 ## Requirements
 
-- **Relay simulation & iOS build**: macOS 14.0+ on Apple Silicon (`arm64`), Xcode 16.0+ (`swift` 5.9+), Python 3.10+
+- **Relay simulation & iOS build**: macOS 14.0+ on Apple M-series (`arm64`), Xcode 16.0+ (`swift` 5.9+), Python 3.10+
 - **Android APK build**: Linux `x86_64` or macOS with `cmake`, `ninja`, `javac`/`java`, `curl`, `unzip`, `tar`, and `python3` (downloads the official Android NDK/SDK into `android/.build-android/` automatically if `ANDROID_HOME` is not set)
 
 ## Quickstart (No Glasses Required)

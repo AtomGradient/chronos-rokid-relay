@@ -12,7 +12,7 @@
 
 ## 环境要求
 
-- **接力模拟与 iOS 编译**：macOS 14.0+（Apple Silicon `arm64`）、Xcode 16.0+（`swift` 5.9+）、Python 3.10+
+- **接力模拟与 iOS 编译**：macOS 14.0+（Apple M-series `arm64`）、Xcode 16.0+（`swift` 5.9+）、Python 3.10+
 - **Android APK 编译**：Linux `x86_64` 或 macOS，具备 `cmake`、`ninja`、`javac`/`java`、`curl`、`unzip`、`tar`、`python3`（若未配置 `ANDROID_HOME`，构建脚本会自动拉取官方 Android NDK 与 SDK 工具链至 `android/.build-android/`）
 
 ## 快速开始（无需眼镜硬件）

@@ -10,7 +10,7 @@ import Foundation
 import UIKit
 
 /// Paired Rokid Glasses announce newly committed generations and their current RFC1918 Wi-Fi IPv4 address over BLE.
-/// BLE carries zero observations, zero H/C bundles, zero keys, and zero prompts.
+/// BLE carries zero observations, zero On-Device Encrypted Memory bundles, zero keys, and zero prompts.
 @MainActor
 final class AccessoryWake: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     private let serviceID: CBUUID
