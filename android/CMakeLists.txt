@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
-# 100% bound to the official public Chronos v0.6.16 Android SDK release archive:
-#   chronos-sdk-v0.6.16-android-arm64-v8a.tar.gz (`include/chronos_learn.h` + `lib/libchronos_learn.so`)
+# 100% bound to the official public Chronos v0.6.17 Android SDK release archive:
+#   chronos-sdk-v0.6.17-android-arm64-v8a.tar.gz (`include/chronos_learn.h` + `lib/libchronos_learn.so`)
 
 cmake_minimum_required(VERSION 3.18)
 project(rokid_vision LANGUAGES CXX)
@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(NOT DEFINED CHRONOS_ANDROID_SDK OR NOT EXISTS "${CHRONOS_ANDROID_SDK}/include/chronos_learn.h")
-    message(FATAL_ERROR "CHRONOS_ANDROID_SDK must point to extracted chronos-sdk-v0.6.16-android-arm64-v8a")
+    message(FATAL_ERROR "CHRONOS_ANDROID_SDK must point to extracted chronos-sdk-v0.6.17-android-arm64-v8a")
 endif()
 
 if(NOT DEFINED NCNN_ANDROID OR NOT EXISTS "${NCNN_ANDROID}/lib/libncnn.so")

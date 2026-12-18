@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-基于 [Chronos SDK 0.6.16](https://github.com/AtomGradient/chronos-kit) 构建的 Rokid Glass3（Android `arm64-v8a`）与 iPhone / Mac 跨设备空间记忆示例。眼镜端在不运行语言模型的情况下在内存中识别视野物体，并将记录加密打包发送给配对的 iPhone 或 Mac；接收端在本地 Apple Metal 上回答“钥匙或工牌最后放在哪里”等问题。
+基于 [Chronos SDK 0.6.17](https://github.com/AtomGradient/chronos-kit) 构建的 Rokid Glass3（Android `arm64-v8a`）与 iPhone / Mac 跨设备空间记忆示例。眼镜端在不运行语言模型的情况下在内存中识别视野物体，并将记录加密打包发送给配对的 iPhone 或 Mac；接收端在本地 Apple Metal 上回答“钥匙或工牌最后放在哪里”等问题。
 
 ## 环境要求
 
@@ -33,10 +33,10 @@ swift test
 ## 编译双端移动应用
 
 ```bash
-# 编译眼镜端 rokid-vision.apk（Android arm64-v8a，链接 Chronos Android SDK 0.6.16）
+# 编译眼镜端 rokid-vision.apk（Android arm64-v8a，链接 Chronos Android SDK 0.6.17）
 ./android/build.sh
 
-# 编译手机端 RokidPeer.app（iOS 18.0 arm64，通过 SwiftPM 链接 ChronosKit 0.6.16）
+# 编译手机端 RokidPeer.app（iOS 18.0 arm64，通过 SwiftPM 链接 ChronosKit 0.6.17）
 ./ios/build_ios.sh
 ```
 

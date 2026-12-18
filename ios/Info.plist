@@ -6,8 +6,8 @@
 <key>CFBundleDisplayName</key><string>视野记忆</string>
 <key>CFBundleName</key><string>RokidPeer</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.6.16</string>
+<key>CFBundleVersion</key><string>617</string>
+<key>CFBundleShortVersionString</key><string>0.6.17</string>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
 <key>MinimumOSVersion</key><string>18.0</string>
 <key>LSRequiresIPhoneOS</key><true/>

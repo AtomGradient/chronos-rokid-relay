@@ -17,7 +17,7 @@
 
 ## 真机接力工作流程
 
-1. **眼镜端采集（`android/`）**：Rokid `CameraShareHelper` 在内存中输出 `640x480` NV21 图像帧，本机 CPU 4 线程运行 `ncnn` `YOLO11n`（或 `YOLO11m`）识别当前视野物体，并将结构化观测写入 `libchronos_learn.so`（`0.6.16`），由 `AndroidKeyStore` 硬件密钥加密保存。原始画面仅在内存中处理后即释放，不落盘、不外传。
+1. **眼镜端采集（`android/`）**：Rokid `CameraShareHelper` 在内存中输出 `640x480` NV21 图像帧，本机 CPU 4 线程运行 `ncnn` `YOLO11n`（或 `YOLO11m`）识别当前视野物体，并将结构化观测写入 `libchronos_learn.so`（`0.6.17`），由 `AndroidKeyStore` 硬件密钥加密保存。原始画面仅在内存中处理后即释放，不落盘、不外传。
 2. **公钥配对（`ios/pair.sh`）**：iPhone 首次启动 `RokidPeer.app` 时生成 X25519 密钥对，仅将公开公钥令牌（`chrpk1_<43-char-base64url>`）写入 `Documents/receiver.chrpk`（私钥保留在 iPhone 本地）。USB 配对脚本将该公钥打入眼镜安装包 `assets/rokid-iphone.chrpk`，并将眼镜硬件 ECDSA TLS 证书的 SHA-256 指纹写入 iPhone `Documents/rokid-peer.json`。
 3. **BLE 唤醒 + 证书钉扎本地同步**：眼镜保存新一批记录后，后台 `PeerSyncService` 通过 BLE GATT 广播 4 字节本地局域网/热点地址（BLE 不传输任何记忆内容）。iPhone 仅向私有网段发起证书钉扎 HTTPS 请求（端口 `47833`，带 HMAC `Bearer` 校验），拉取加密数据包并通过 `ChronosBrain.importBundle` 解封导入，随后即可离线使用本地 Metal 模型进行问答。
 
@@ -87,11 +87,14 @@ adb -s "$ANDROID_SERIAL" shell am start -n com.atomgradient.rokidvision/.VisionA
 ```bash
 ANDROID_SERIAL="<your-glass3-serial>" ./android/tests/smoke.sh
 ANDROID_SERIAL="<your-glass3-serial>" ./android/tests/foreground-resume.sh
+ANDROID_SERIAL="<your-glass3-serial>" ROKID_IPHONE_PUBLIC_KEY="chrpk1_..." ./android/tests/smoke.sh --field-export
 ```
+
+若在无无线网络环境下通过数据线离线同步，可将导出的 X25519 加密数据包拷入 `RokidPeer` 应用沙箱 `Documents/incoming-portable.v9b`（亦可在 `Documents/peer-query.json` 写入 `{"question":"..."}`，启动后自动将本地推理结果输出至 `Documents/peer-answer.json`）。
 
 ## 目录结构
 
-- `Package.swift` — SwiftPM 包配置，依赖 `AtomGradient/chronos-kit`（`0.6.16`）。
+- `Package.swift` — SwiftPM 包配置，依赖 `AtomGradient/chronos-kit`（`0.6.17`）。
 - `project.yml` — 可选 XcodeGen 工程文件，便于在 Xcode 中浏览 `RokidPeer`。
 - `Sources/RokidRelayCore/` — 便携加密包协议、眼镜空间模拟器与 `ChronosBrain` 接收引擎。
 - `Sources/RokidRelayCLI/` — 免眼镜接力模拟与命令行工具入口。

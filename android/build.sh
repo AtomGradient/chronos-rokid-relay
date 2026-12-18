@@ -3,7 +3,7 @@
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # Self-contained Android NDK + APK builder for Rokid Glass3 (`arm64-v8a`).
-# 100% bound to public Chronos v0.6.16 `chronos-sdk-v0.6.16-android-arm64-v8a.tar.gz` (`chronos_learn.h`).
+# 100% bound to public Chronos v0.6.17 `chronos-sdk-v0.6.17-android-arm64-v8a.tar.gz` (`chronos_learn.h`).
 #
 # If ANDROID_HOME / ANDROID_NDK_HOME are not pre-installed on the host (e.g. clean Linux CI or Colab VM),
 # this script automatically bootstraps official Google Android NDK r25c (`25.2.9519653`), Build-Tools `34.0.0`,
@@ -173,7 +173,7 @@ for candidate in yolo11n yolo11m; do
     fi
 done
 
-# 3. Fetch & SHA-256 verify public Chronos v0.6.16 Android SDK + Rokid Glass3 SDK + ncnn + YOLO11
+# 3. Fetch & SHA-256 verify public Chronos v0.6.17 Android SDK + Rokid Glass3 SDK + ncnn + YOLO11
 rm -f "$BUILD"/jars/*.jar
 while read -r digest url; do
     [[ -n "${digest:-}" && -n "${url:-}" ]] || continue
@@ -195,7 +195,7 @@ while read -r digest url; do
         exit 1
     }
     case "$fname" in
-        chronos-sdk-v0.6.16-android-arm64-v8a.tar.gz)
+        chronos-sdk-v0.6.17-android-arm64-v8a.tar.gz)
             rm -rf "$BUILD/chronos-sdk"
             mkdir -p "$BUILD/chronos-sdk"
             tar -xzf "$dst" -C "$BUILD/chronos-sdk"
@@ -218,9 +218,9 @@ while read -r digest url; do
     esac
 done < <(cat "$APP/dependencies.lock" "$APP/yolo11m.lock")
 
-CHRONOS_SDK="$BUILD/chronos-sdk/chronos-sdk-v0.6.16-android-arm64-v8a"
+CHRONOS_SDK="$BUILD/chronos-sdk/chronos-sdk-v0.6.17-android-arm64-v8a"
 [[ -f "$CHRONOS_SDK/include/chronos_learn.h" && -f "$CHRONOS_SDK/lib/libchronos_learn.so" ]] || {
-    echo "ERROR: Public Chronos v0.6.16 Android SDK missing chronos_learn.h or libchronos_learn.so" >&2
+    echo "ERROR: Public Chronos v0.6.17 Android SDK missing chronos_learn.h or libchronos_learn.so" >&2
     exit 1
 }
 
@@ -278,7 +278,7 @@ java -cp "$BUILD/downloads/r8-8.7.18.jar" com.android.tools.r8.D8 \
     --manifest "$APP/AndroidManifest.xml" \
     -A "$BUILD/assets" \
     --min-sdk-version 29 --target-sdk-version 32 \
-    --version-code 616 --version-name 0.6.16 \
+    --version-code 617 --version-name 0.6.17 \
     -o "$BUILD/out/base.apk"
 
 python3 - "$BUILD/out/base.apk" "$BUILD/dex" "$BUILD/libs" <<'PY'
@@ -319,4 +319,4 @@ fi
     --out "$BUILD/out/rokid-vision.apk" "$BUILD/out/aligned.apk"
 "$BT/apksigner" verify "$BUILD/out/rokid-vision.apk"
 
-echo "[android] Verified APK (Chronos v0.6.16 arm64-v8a): $BUILD/out/rokid-vision.apk"
+echo "[android] Verified APK (Chronos v0.6.17 arm64-v8a): $BUILD/out/rokid-vision.apk"

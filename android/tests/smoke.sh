@@ -76,6 +76,19 @@ if [[ "${1:-}" == "--field-read" ]]; then
     grep -q '^INSTRUMENTATION_RESULT: field_observation_restored=true' "$T/field-read.txt"
     exit 0
 fi
+if [[ "${1:-}" == "--field-export" ]]; then
+    EXTRA_ARGS=(-e phase field-export)
+    if [[ -n "${ROKID_IPHONE_PUBLIC_KEY:-}" ]]; then
+        if [[ -f "$ROKID_IPHONE_PUBLIC_KEY" ]]; then
+            EXTRA_ARGS+=(-e recipient_pubkey "$(tr -d '[:space:]' < "$ROKID_IPHONE_PUBLIC_KEY")")
+        else
+            EXTRA_ARGS+=(-e recipient_pubkey "$ROKID_IPHONE_PUBLIC_KEY")
+        fi
+    fi
+    adb -s "$ANDROID_SERIAL" shell am instrument -w "${EXTRA_ARGS[@]}" "$RUNNER" | tee "$T/field-export.txt"
+    grep -q '^INSTRUMENTATION_RESULT: result=pass' "$T/field-export.txt"
+    exit 0
+fi
 
 RUN_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 for phase in write read; do

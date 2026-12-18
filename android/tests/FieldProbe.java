@@ -44,8 +44,8 @@ final class FieldProbe {
             }
             public void error(String ignored) {}
         };
-        int phone = 0, cup = 0, both = 0;
-        String start = Instant.now().toString(), first = "", last = "";
+        int phone = 0, cup = 0, both = 0, detected = 0;
+        String start = Instant.now().toString(), first = "", last = "", lastObs = "", lastDetected = "";
         try {
             runner.runOnMainSync(() -> {
                 LocalRelay.enter(target);
@@ -60,6 +60,11 @@ final class FieldProbe {
                 String observation = Engine.observe(h, f.nv21, f.width, f.height, f.stamp);
                 if (i == 0) first = f.stamp;
                 last = f.stamp;
+                lastObs = observation;
+                if (!"本帧未检出实体".equals(observation)) {
+                    detected++;
+                    lastDetected = observation;
+                }
                 boolean foundPhone = observation.contains("手机 ×"), foundCup = observation.contains("杯子 ×");
                 if (foundPhone) phone++;
                 if (foundCup) cup++;
@@ -68,12 +73,15 @@ final class FieldProbe {
             }
             result.putInt("field_generation", Engine.flush(h));
             result.putInt("frames", 16);
+            result.putInt("detected_frames", detected);
             result.putInt("phone_frames", phone);
             result.putInt("cup_frames", cup);
             result.putInt("both_frames", both);
             result.putString("start_utc", start);
             result.putString("first_observation_utc", first);
             result.putString("last_observation_utc", last);
+            result.putString("last_observation_text", lastObs);
+            result.putString("last_detected_text", lastDetected);
         } finally {
             requested.set(false);
             runner.runOnMainSync(() -> {

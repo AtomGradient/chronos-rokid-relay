@@ -74,9 +74,51 @@ public final class VisionSmoke extends Instrumentation {
                 result.putString("field_observation_restored", "true");
                 result.putString("field_generation", Integer.toString(Engine.flush(handle)));
                 result.putString("sampled_records", Integer.toString(rows.length()));
+                result.putString("latest_text", rows.getJSONObject(0).getString("text"));
+                result.putString("latest_observed_at", rows.getJSONObject(0).optString("observed_at_utc", ""));
                 result.putString("pid", String.valueOf(Process.myPid()));
                 Engine.close(handle);
                 handle = 0;
+                result.putString("result", "pass");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if ("field-export".equals(args.getString("phase"))) {
+                File live = new File(target.getNoBackupFilesDir(), "vision-hc");
+                require(new File(live, "generation_manifest.json").isFile(), "no committed field state");
+                String recipient = args.getString("recipient_pubkey");
+                if (recipient == null || recipient.trim().isEmpty()) {
+                    recipient = LocalRelay.readPairedReceiverPubkey(target);
+                }
+                require(LocalRelay.isValidDevicePubkeyToken(recipient), "missing or invalid chrpk1 recipient_pubkey");
+                File extCache = target.getExternalCacheDir();
+                require(extCache != null && (extCache.isDirectory() || extCache.mkdirs()), "external cache unavailable");
+                File bundleOut = new File(extCache, "rokid-portable.v9b");
+                Files.deleteIfExists(bundleOut.toPath());
+                String ownerKey = Engine.derive(Engine.masterKey(), "owner");
+                String metaJson = LocalRelay.exportPortableBundle(
+                    live.getAbsolutePath(),
+                    ownerKey,
+                    bundleOut.getAbsolutePath(),
+                    recipient.trim()
+                );
+                require(bundleOut.isFile() && bundleOut.length() > 256, "portable bundle export empty");
+                JSONObject meta = new JSONObject(metaJson);
+                handle = Engine.openStore(target, live);
+                JSONArray rows = Engine.extractMemoryItems(Engine.memories(handle, 8));
+                if (rows.length() > 0) {
+                    result.putString("latest_text", rows.getJSONObject(0).getString("text"));
+                    result.putString("latest_observed_at", rows.getJSONObject(0).optString("observed_at_utc", ""));
+                }
+                result.putString("sampled_records", Integer.toString(rows.length()));
+                Engine.close(handle);
+                handle = 0;
+                result.putString("generation_id", Integer.toString(meta.getInt("generation_id")));
+                result.putString("hot_sha256", meta.getString("hot_sha256"));
+                result.putString("cold_sha256", meta.getString("cold_sha256"));
+                result.putString("bundle_path", bundleOut.getAbsolutePath());
+                result.putString("bundle_bytes", Long.toString(bundleOut.length()));
+                result.putString("recipient_pubkey", recipient.trim());
                 result.putString("result", "pass");
                 finish(Activity.RESULT_OK, result);
                 return;

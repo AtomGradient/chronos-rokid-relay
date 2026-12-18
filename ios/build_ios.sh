@@ -3,7 +3,7 @@
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # Builds the RokidPeer iOS 18.0+ companion app (`arm64-apple-ios18.0`) against public SwiftPM
-# `https://github.com/AtomGradient/chronos-kit.git` (`0.6.16`).
+# `https://github.com/AtomGradient/chronos-kit.git` (`0.6.17`).
 #
 # Uses `xcrun --sdk iphoneos` + SwiftPM cross-compilation directly against the `ios-arm64` slices
 # of `ChronosLearnKit.xcframework` and `ChronosInferKit.xcframework` (works cleanly on headless CI

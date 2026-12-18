@@ -8,7 +8,7 @@ options:
 packages:
   ChronosAppleSDK:
     url: https://github.com/AtomGradient/chronos-kit.git
-    from: "0.6.16"
+    from: "0.6.17"
 
 schemes:
   RokidPeer:
@@ -29,8 +29,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.atomgradient.rokidpeer
         PRODUCT_NAME: RokidPeer
-        MARKETING_VERSION: "0.6.16"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.6.17"
+        CURRENT_PROJECT_VERSION: "617"
         CODE_SIGN_STYLE: Automatic
         INFOPLIST_FILE: ios/Info.plist
         SWIFT_VERSION: "5.9"

@@ -3,7 +3,7 @@
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # One-click glasses-free cross-device encrypted Portable Bundle relay simulation:
-#   1. Anonymously fetches the specified Chronos v0.6.16 LLM + `.v9rk` + `.v9ek`
+#   1. Anonymously fetches the specified Chronos v0.6.17 LLM + `.v9rk` + `.v9ek`
 #      (automatically reusing verified local `.safetensors` shards via `os.link`).
 #   2. Runs the 5-Act wearable (`Plane A1`) -> X25519 Portable Bundle -> Apple Metal (`Plane A2`)
 #      spatial memory relay & `ZERO_GATE` verification strictly single-process serial.

@@ -35,7 +35,8 @@ final class PeerModel: ObservableObject {
     private var transport: PeerTransport?
     private var config: PeerConfig?
     private var pin = ""
-    private var metrics: [String: Any] = [:]
+    private var localStorePrepared = false
+    private var metrics: [String: Any] = ["chronos_kit_version": "0.6.17"]
     private let receiptURL = PeerIdentityStore.documentsDir.appendingPathComponent("peer-metrics.json")
     private var savedAnswerURL: URL?
 
@@ -128,7 +129,23 @@ final class PeerModel: ObservableObject {
         if config == nil {
             let path = PeerIdentityStore.documentsDir.appendingPathComponent("rokid-peer.json")
             guard FileManager.default.fileExists(atPath: path.path) else {
-                status = "等待眼镜配对"
+                let incoming = PeerIdentityStore.documentsDir.appendingPathComponent("incoming-portable.v9b")
+                let query = PeerIdentityStore.documentsDir.appendingPathComponent("peer-query.json")
+                if !localStorePrepared && (
+                    FileManager.default.fileExists(atPath: incoming.path) ||
+                    FileManager.default.fileExists(atPath: query.path)
+                ) {
+                    let prior = try await office.prepare(pin: "usb-local")
+                    generation = prior?.generation ?? 0
+                    pin = "usb-local"
+                    localStorePrepared = true
+                    savedAnswerURL = PeerIdentityStore.appSupportDir
+                        .appendingPathComponent("Rokid-usb-local", isDirectory: true)
+                        .appendingPathComponent("last-answer.json")
+                    record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.6.17"])
+                } else if !localStorePrepared {
+                    status = "等待眼镜配对"
+                }
                 return
             }
             let c = try JSONDecoder().decode(PeerConfig.self, from: Data(contentsOf: path))
@@ -139,7 +156,8 @@ final class PeerModel: ObservableObject {
             )
             let prior = try await office.prepare(pin: c.tlsPin)
             generation = prior?.generation ?? 0
-            record(["restored_on_launch_generation": generation])
+            localStorePrepared = true
+            record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.6.17"])
 
             config = c
             transport = t
@@ -196,14 +214,94 @@ final class PeerModel: ObservableObject {
         try await operation.value
     }
 
+    private func processStagedFilesIfPresent() async {
+        let fm = FileManager.default
+        let incomingURL = PeerIdentityStore.documentsDir.appendingPathComponent("incoming-portable.v9b")
+        if fm.fileExists(atPath: incomingURL.path) {
+            let start = Date()
+            do {
+                let bundleData = try Data(contentsOf: incomingURL)
+                try? fm.removeItem(at: incomingURL)
+                let loaded = try await office.installPortableBundle(bundleData, expectedGeneration: nil)
+                generation = loaded.generation
+                updated = Date()
+                status = "已导入 X25519 Portable Bundle"
+                issue = nil
+                record([
+                    "chronos_kit_version": "0.6.17",
+                    "generation": loaded.generation,
+                    "transport": "usb_x25519_portable_bundle",
+                    "transfer_trigger": "staged_file",
+                    "bundle_bytes": bundleData.count,
+                    "hot_state_hash": loaded.hotHash,
+                    "cold_state_hash": loaded.coldHash,
+                    "transfer_and_install_seconds": Date().timeIntervalSince(start),
+                    "completed_utc": ISO8601DateFormatter().string(from: Date()),
+                    "last_sync_error": "",
+                ])
+            } catch {
+                try? fm.removeItem(at: incomingURL)
+                issue = error.localizedDescription
+                record(["staged_import_error": error.localizedDescription])
+            }
+        }
+
+        let queryURL = PeerIdentityStore.documentsDir.appendingPathComponent("peer-query.json")
+        if fm.fileExists(atPath: queryURL.path) {
+            let answerOutURL = PeerIdentityStore.documentsDir.appendingPathComponent("peer-answer.json")
+            do {
+                let rawData = try Data(contentsOf: queryURL)
+                try? fm.removeItem(at: queryURL)
+                let qReq = try JSONDecoder().decode(StagedPeerQuery.self, from: rawData)
+                if let scRaw = qReq.scope, let parsedScope = RokidViewScope(rawValue: scRaw) {
+                    scope = parsedScope
+                }
+                let iso = ISO8601DateFormatter()
+                if let sStr = qReq.window_start_utc, let sDate = iso.date(from: sStr) {
+                    windowStart = sDate
+                }
+                if let eStr = qReq.window_end_utc, let eDate = iso.date(from: eStr) {
+                    windowEnd = eDate
+                }
+                question = qReq.question
+                await ask(qReq.question)
+                let outReceipt = StagedPeerAnswerReceipt(
+                    version: "0.6.17",
+                    request_id: qReq.request_id,
+                    generation: answerGeneration > 0 ? answerGeneration : generation,
+                    question: qReq.question,
+                    scope: scope.rawValue,
+                    device_pubkey_token: devicePubkeyToken,
+                    answer: answer,
+                    error: issue,
+                    completed_utc: iso.string(from: Date())
+                )
+                let encoded = try JSONEncoder().encode(outReceipt)
+                try encoded.write(
+                    to: answerOutURL,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )
+            } catch {
+                try? fm.removeItem(at: queryURL)
+                record(["staged_query_error": error.localizedDescription])
+            }
+        }
+    }
+
     func run() async {
         while !Task.isCancelled {
+            try? await prepare()
+            await processStagedFilesIfPresent()
             do {
                 try await synchronize(host: nil, trigger: "foreground")
             } catch {
                 if Task.isCancelled { return }
-                status = "无线连接待恢复"
-                issue = error.localizedDescription
+                if generation > 0 {
+                    status = "本机记忆已就绪（无线待机）"
+                } else {
+                    status = "无线连接待恢复"
+                    issue = error.localizedDescription
+                }
                 record(["last_sync_error": error.localizedDescription, "generation": generation])
             }
             do {
@@ -320,6 +418,26 @@ private struct SavedAnswer: Codable {
     let answer: RokidSpatialAnswer
 }
 
+private struct StagedPeerQuery: Codable {
+    let request_id: String?
+    let question: String
+    let scope: String?
+    let window_start_utc: String?
+    let window_end_utc: String?
+}
+
+private struct StagedPeerAnswerReceipt: Codable {
+    let version: String
+    let request_id: String?
+    let generation: Int32
+    let question: String
+    let scope: String
+    let device_pubkey_token: String
+    let answer: RokidSpatialAnswer?
+    let error: String?
+    let completed_utc: String
+}
+
 @main
 struct RokidPeerApp: App {
     @UIApplicationDelegateAdaptor(RokidAppDelegate.self) private var delegate
@@ -344,7 +462,7 @@ private struct PeerScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("眼镜记忆接力 (ChronosKit v0.6.16)") {
+                Section("眼镜记忆接力 (ChronosKit v0.6.17)") {
                     LabeledContent("无线连接", value: vm.status)
                     if vm.generation > 0 {
                         LabeledContent("已接力记忆代际", value: "第 \(vm.generation) 代")

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 //
-// 100% bound to the public `chronos_learn.h` C ABI (`chronos-sdk-v0.6.16-android-arm64-v8a.tar.gz`).
+// 100% bound to the public `chronos_learn.h` C ABI (`chronos-sdk-v0.6.17-android-arm64-v8a.tar.gz`).
 // Zero internal Chronos headers, zero inference dependency on wearable hardware (`Plane A1`).
 
 #include "detector.h"

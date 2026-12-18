@@ -13,7 +13,7 @@ struct LoadedGeneration: Equatable {
     let coldHash: String
 }
 
-/// Pure `ChronosKit v0.6.16` iPhone companion memory actor.
+/// Pure `ChronosKit v0.6.17` iPhone companion memory actor.
 ///
 /// Wraps `RelayReceiverEngine` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`)
 /// with zero private C/C++ headers, storing encrypted `H/C` generations under iOS `ApplicationSupport`
@@ -80,12 +80,14 @@ actor OfficeMemory {
         return self.loaded
     }
 
-    func installPortableBundle(_ bundleBytes: Data, expectedGeneration: Int32) throws -> LoadedGeneration {
+    func installPortableBundle(_ bundleBytes: Data, expectedGeneration: Int32? = nil) throws -> LoadedGeneration {
         guard let receiver = engine else {
             throw PeerFailure.message("学习核尚未初始化")
         }
-        guard expectedGeneration >= (loaded?.generation ?? 0) else {
-            throw PeerFailure.message("拒绝旧一代学习状态")
+        if let expectedGeneration {
+            guard expectedGeneration >= (loaded?.generation ?? 0) else {
+                throw PeerFailure.message("拒绝旧一代学习状态")
+            }
         }
 
         let stagingURL = FileManager.default.temporaryDirectory
