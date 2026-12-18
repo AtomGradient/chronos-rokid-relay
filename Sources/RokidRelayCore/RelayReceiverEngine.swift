@@ -353,9 +353,11 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 reembedded_count: lastReembeddedTotal
             )
 
-        case .current, .history, .interval:
+        case .recent, .current, .history, .interval:
             let window: DateInterval
             switch scope {
+            case .recent:
+                window = DateInterval(start: Date(timeIntervalSince1970: 0), end: now.addingTimeInterval(300.0))
             case .current:
                 window = DateInterval(start: now.addingTimeInterval(-5.0), end: now)
             case .history:
@@ -380,7 +382,11 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             }
 
             let limitCount = (scope == .current) ? min(2, matching.count) : min(12, matching.count)
-            let selected = Array(matching.prefix(limitCount))
+            // Prioritize frames with recognized objects over empty frames so sparse detections are never crowded out.
+            let nonEmpty = matching.filter { $0.text != "本帧未检出实体" }
+            let emptyOnly = matching.filter { $0.text == "本帧未检出实体" }
+            let selected = Array((nonEmpty + emptyOnly).prefix(limitCount))
+                .sorted { $0.observedDate > $1.observedDate }
             let capsuleLines = selected.enumerated().map { idx, item in
                 "[RECORD #\(idx + 1) | local_time=\(item.localTimeText) | locus=\(item.locus)] \(item.text)"
             }

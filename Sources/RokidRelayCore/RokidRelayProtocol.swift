@@ -166,10 +166,11 @@ public enum RokidBLEL2CAPWire {
 }
 
 public enum RokidViewScope: String, CaseIterable, Codable, Sendable {
-    case free = "自由提问"
-    case current = "当前视野"
+    case recent = "最近记录"
     case history = "最近一小时"
+    case current = "当前视野"
     case interval = "指定时段"
+    case free = "自由提问"
 }
 
 public struct RokidRelayStatusPayload: Codable, Equatable, Sendable {

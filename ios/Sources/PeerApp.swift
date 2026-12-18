@@ -20,10 +20,10 @@ final class PeerModel: ObservableObject {
 
     @Published var status = "正在通过蓝牙自动寻找眼镜…"
     @Published var generation: Int32 = 0
-    @Published var question = "钥匙和工牌最后出现在哪里？"
+    @Published var question = "眼镜最近在视野里看到了哪些物品？"
     @Published var answer: RokidSpatialAnswer?
     @Published var asking = false
-    @Published var scope: RokidViewScope = .free
+    @Published var scope: RokidViewScope = .recent
     @Published var windowStart = Date().addingTimeInterval(-3600)
     @Published var windowEnd = Date()
     @Published var issue: String?
@@ -165,7 +165,8 @@ final class PeerModel: ObservableObject {
                 .appendingPathComponent("last-answer.json")
             savedAnswerURL = saved
             if let data = try? Data(contentsOf: saved),
-               let priorAns = try? JSONDecoder().decode(SavedAnswer.self, from: data) {
+               let priorAns = try? JSONDecoder().decode(SavedAnswer.self, from: data),
+               !(priorAns.answer.zero_gate_active && priorAns.question == "钥匙和工牌最后出现在哪里？") {
                 answer = priorAns.answer
                 answerGeneration = priorAns.generation
                 question = priorAns.question
@@ -527,10 +528,11 @@ private extension RokidViewScope {
     /// Everyday wording shown on screen; `rawValue` stays the stable protocol value.
     var displayName: String {
         switch self {
-        case .free: return "不限时间"
-        case .current: return "刚刚看到的"
+        case .recent: return "最近拍到的"
         case .history: return "最近一小时"
+        case .current: return "刚刚看到的"
         case .interval: return "自选时段"
+        case .free: return "通用自由问答"
         }
     }
 }
@@ -612,11 +614,26 @@ private struct PeerScreen: View {
                         DatePicker("开始", selection: $vm.windowStart)
                         DatePicker("结束", selection: $vm.windowEnd)
                     }
-                    TextField("想问什么？例如：我的钥匙最后放在哪里了？", text: $vm.question, axis: .vertical)
+                    TextField("想问什么？例如：最近拍到了哪些物品？手机或杯子在画面里吗？", text: $vm.question, axis: .vertical)
                         .focused($editingQuestion)
                         .submitLabel(.done)
                         .onSubmit(dismissQuestionKeyboard)
                         .accessibilityIdentifier("vision.question")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach([
+                                "眼镜最近在视野里看到了哪些物品？",
+                                "画面里有电脑、手机或显示器吗？",
+                                "最近有没有看到人或杯子？"
+                            ], id: \.self) { preset in
+                                Button(preset) {
+                                    vm.question = preset
+                                }
+                                .font(.caption)
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
                     Button(vm.asking ? "正在查找并思考…" : "开始提问") {
                         dismissQuestionKeyboard()
                         Task { await vm.ask(vm.question) }
@@ -625,6 +642,11 @@ private struct PeerScreen: View {
                 }
                 if let result = vm.answer {
                     Section("回答") {
+                        if result.zero_gate_active {
+                            Text("眼镜记录中未匹配到该物品（以下为未调用个人记忆的通用回答；如需查看眼镜实拍列表请切换至「最近拍到的」）")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Text(ObservationDisplay.answerText(result.answer)).textSelection(.enabled)
                         if result.zero_gate_active {
                             LabeledContent("隐私状态", value: "未调用个人记忆（隐私保护）")

@@ -144,14 +144,20 @@ actor OfficeMemory {
         }
         let now = Date()
         let tz = TimeZone.current
+        let effectiveQuestion: String
+        if scope == .free {
+            effectiveQuestion = question
+        } else {
+            effectiveQuestion = "你是配对的 Rokid 眼镜视野记忆助手。请严格依据提供的眼镜画面记录用简明中文直接回答（说明观测时间、检测到的具体物品与数量；若记录中没有用户问到的物品，或均为本帧未检出实体，请直接如实说明眼镜画面记录中暂未拍到该物品，严禁编造任何影视小说剧情或猜测）：\(question)"
+        }
         let ans = try await Self.runOn8MBStack {
             try receiver.ask(
-                question,
+                effectiveQuestion,
                 scope: scope,
                 interval: interval,
                 now: now,
                 timeZone: tz,
-                maxNewTokens: 192
+                maxNewTokens: 384
             )
         }
         guard ans.generated_tokens > 0, !ans.finish_reason.isEmpty else {
