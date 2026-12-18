@@ -74,6 +74,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         self.maxSeqTokens = maxSeqTokens
 
         let fm = FileManager.default
+        setenv("TMPDIR", fm.temporaryDirectory.path, 1)
         try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
         if let ks = keystoreDirURL {
             try fm.createDirectory(at: ks, withIntermediateDirectories: true)
@@ -323,6 +324,12 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             _ = try rehydratePlaneA1ToA2Locked(activeBrain)
         }
 
+        #if os(iOS)
+        let allowDiskLcpMemo = false
+        #else
+        let allowDiskLcpMemo = true
+        #endif
+
         switch scope {
         case .free:
             let ans = try activeBrain.ask(
@@ -330,7 +337,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 maxNewTokens: maxNewTokens,
                 routeMode: .auto,
                 maxSlots: 4,
-                allowMemoReuse: true
+                allowMemoReuse: allowDiskLcpMemo
             )
             let localizedCapsule = Self.localizeUTCTimestamps(in: ans.capsule, timeZone: timeZone)
             return RokidSpatialAnswer(
@@ -382,7 +389,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 question: question,
                 routedCapsule: capsule,
                 maxNewTokens: max(256, maxNewTokens),
-                allowMemoReuse: true
+                allowMemoReuse: allowDiskLcpMemo
             )
             return RokidSpatialAnswer(
                 answer: inferOut.text.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -434,6 +441,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
 
     private func installStagedStateDirectoryLocked(from stageDir: URL, generationId: Int32) throws {
         let fm = FileManager.default
+        setenv("TMPDIR", fm.temporaryDirectory.path, 1)
         try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
 
         // Remove any legacy client relay selector/alternate subdirs so ChronosLearnSession always reads root.
@@ -614,6 +622,11 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         }
         let paths = try resolveLocalOrPretrainedModel()
         let explicitKey = try resolveOwnerKeyFromCustomKeystoreIfPresent()
+        #if os(iOS)
+        let enableSplit = false
+        #else
+        let enableSplit = true
+        #endif
         let opened = try ChronosBrain(
             modelPath: paths.modelDir,
             v9rkPath: paths.v9rkPath,
@@ -625,7 +638,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             maxSeqTokens: maxSeqTokens,
             preferMetal: preferMetal,
             autoSave: false,
-            enableSplitPrefill: true
+            enableSplitPrefill: enableSplit
         )
         // Configure explicit deterministic greedy decoding for factual spatial recall.
         try? opened.infer.configureSampling(
