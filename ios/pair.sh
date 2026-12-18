@@ -82,10 +82,9 @@ done
 }
 
 ROKID_IPHONE_PUBLIC_KEY="$PUBKEY_TMP" ROKID_BUILD_DIR="$ANDROID_BUILD" bash "$ROOT/android/build.sh"
-"${GLASS[@]}" install -r "$ANDROID_BUILD/out/rokid-vision.apk"
-"${GLASS[@]}" shell 'cmd appops set com.atomgradient.rokidvision RUN_IN_BACKGROUND allow; cmd appops set com.atomgradient.rokidvision RUN_ANY_IN_BACKGROUND allow; dumpsys deviceidle whitelist +com.atomgradient.rokidvision >/dev/null 2>&1 || true'
-"${GLASS[@]}" shell input keyevent KEYCODE_WAKEUP
-"${GLASS[@]}" shell am start -W -n com.atomgradient.rokidvision/.SyncActivity
+APK_PATH="$ANDROID_BUILD/out/rokid-vision.apk"
+APK_BYTES="$(stat -f%z "$APK_PATH" 2>/dev/null || stat -c%s "$APK_PATH")"
+cat "$APK_PATH" | "${GLASS[@]}" shell "pm install -r -S $APK_BYTES && pm grant com.atomgradient.rokidvision android.permission.BLUETOOTH_ADVERTISE && pm grant com.atomgradient.rokidvision android.permission.BLUETOOTH_CONNECT && cmd appops set com.atomgradient.rokidvision RUN_IN_BACKGROUND allow && cmd appops set com.atomgradient.rokidvision RUN_ANY_IN_BACKGROUND allow && (dumpsys deviceidle whitelist +com.atomgradient.rokidvision >/dev/null 2>&1 || true) && am start -W -n com.atomgradient.rokidvision/.SyncActivity"
 
 PID="$("${GLASS[@]}" shell pidof -s com.atomgradient.rokidvision | tr -d '\r')"
 PIN=""
@@ -95,26 +94,20 @@ for _ in {1..10}; do
     [[ "${#PIN}" -eq 64 ]] && break
     sleep 1
 done
-[[ "${#PIN}" -eq 64 ]] || {
-    echo "ERROR: Glasses did not publish TLS SHA-256 certificate pin." >&2
-    exit 1
-}
 
-HOST="$("${GLASS[@]}" shell ip -4 -o addr show wlan0 | awk 'NR==1 {split($4,addr,"/"); print addr[1]}')"
-[[ -n "$HOST" ]] || {
-    echo "ERROR: Connect Rokid Glass3 to the iPhone Personal Hotspot or local Wi-Fi first." >&2
-    exit 1
-}
-
-python3 - "$HOST" "$PIN" "$IOS_OUT/rokid-peer.json" <<'PY'
+HOST="$("${GLASS[@]}" shell ip -4 -o addr show wlan0 2>/dev/null | awk 'NR==1 {split($4,addr,"/"); print addr[1]}' | tr -d '\r')"
+if [[ -n "$HOST" && "${#PIN}" -eq 64 ]]; then
+    python3 - "$HOST" "$PIN" "$IOS_OUT/rokid-peer.json" <<'PY'
 import json, sys
 host, pin, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(out_path, "w", encoding="utf-8") as fh:
     json.dump({"host": host, "tlsPin": pin}, fh, indent=2)
 PY
-
-"${PHONE[@]}" copy to "${CONTAINER[@]}" \
-    --source "$IOS_OUT/rokid-peer.json" \
-    --destination Documents/rokid-peer.json
+    "${PHONE[@]}" copy to "${CONTAINER[@]}" \
+        --source "$IOS_OUT/rokid-peer.json" \
+        --destination Documents/rokid-peer.json
+    echo "[pair] Paired RG-Glass3 <-> iPhone ($IOS_DEVICE): BLE L2CAP automatic sync + Wi-Fi ($HOST) enabled."
+else
+    echo "[pair] Paired RG-Glass3 <-> iPhone ($IOS_DEVICE): Hotspot-free BLE L2CAP automatic sync enabled (Wi-Fi inactive)."
+fi
 "${PHONE[@]}" process launch --terminate-existing --device "$IOS_DEVICE" "$APP_ID"
-echo "[pair] Paired RG-Glass3 ($HOST, pin=${PIN:0:12}...) <-> iPhone ($IOS_DEVICE) via X25519 Portable Bundle relay."

@@ -16,9 +16,9 @@ final class PeerModel: ObservableObject {
     private var accessory: AccessoryWake?
     private var transfer: Task<Void, Error>?
     private var wakeTask: Task<Void, Never>?
-    private var pendingHost: String?
+    private var pendingBeacon: RokidBLEEndpointBeacon?
 
-    @Published var status = "准备连接眼镜"
+    @Published var status = "正在通过蓝牙自动寻找眼镜…"
     @Published var generation: Int32 = 0
     @Published var question = "钥匙和工牌最后出现在哪里？"
     @Published var answer: RokidSpatialAnswer?
@@ -66,27 +66,40 @@ final class PeerModel: ObservableObject {
 
     func startAccessory() {
         ensureIdentityProvisioned()
-        guard accessory == nil,
-              FileManager.default.fileExists(
-                  atPath: PeerIdentityStore.documentsDir.appendingPathComponent("rokid-peer.json").path
-              ),
-              let raw = try? String(contentsOf: PeerIdentityStore.publicKeyFileURL, encoding: .utf8) else {
+        guard accessory == nil else { return }
+        let token: String
+        if !devicePubkeyToken.isEmpty {
+            token = devicePubkeyToken
+        } else if let raw = try? String(contentsOf: PeerIdentityStore.publicKeyFileURL, encoding: .utf8) {
+            token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
             return
         }
-        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard RokidRelayCrypto.isValidDevicePubkeyToken(token) else { return }
         accessory = try? AccessoryWake(
             devicePubkeyToken: token,
-            hint: { [weak self] in self?.receiveHint($0) },
-            status: { [weak self] value in self?.record(["accessory_state": value]) }
+            onBeacon: { [weak self] beacon in self?.receiveBeacon(beacon) },
+            status: { [weak self] value in
+                guard let self else { return }
+                self.record(["accessory_state": value])
+                if value == "connected" || value == "subscribed" {
+                    if self.generation == 0 && self.status.contains("寻找") {
+                        self.status = "蓝牙已连接眼镜，正在同步…"
+                    }
+                } else if value == "off" {
+                    self.issue = "请开启 iPhone 蓝牙以自动连接眼镜"
+                } else if value == "permission" {
+                    self.issue = "请在系统设置中允许「视野记忆」使用蓝牙"
+                }
+            }
         )
     }
 
-    private func receiveHint(_ host: String) {
-        pendingHost = host
+    private func receiveBeacon(_ beacon: RokidBLEEndpointBeacon) {
+        pendingBeacon = beacon
         guard wakeTask == nil else { return }
         var execution = UIBackgroundTaskIdentifier.invalid
-        execution = UIApplication.shared.beginBackgroundTask(withName: "同步眼镜记忆") { [weak self] in
+        execution = UIApplication.shared.beginBackgroundTask(withName: "蓝牙同步眼镜记忆") { [weak self] in
             self?.wakeTask?.cancel()
             if execution != .invalid {
                 UIApplication.shared.endBackgroundTask(execution)
@@ -101,18 +114,18 @@ final class PeerModel: ObservableObject {
                     execution = .invalid
                 }
             }
-            while let address = self.pendingHost, !Task.isCancelled {
-                self.pendingHost = nil
+            while let nextBeacon = self.pendingBeacon, !Task.isCancelled {
+                self.pendingBeacon = nil
                 for attempt in 0..<3 {
                     do {
                         try Task.checkCancellation()
-                        try await self.synchronize(host: address, trigger: "accessory")
+                        try await self.synchronize(beacon: nextBeacon, trigger: "ble_accessory")
                         self.record(["accessory_checked_generation": self.generation])
                         break
                     } catch {
                         if Task.isCancelled { return }
                         if attempt < 2 {
-                            try? await Task.sleep(nanoseconds: 1_000_000_000)
+                            try? await Task.sleep(nanoseconds: 900_000_000)
                         } else {
                             self.record(["accessory_sync_error": error.localizedDescription])
                         }
@@ -126,42 +139,26 @@ final class PeerModel: ObservableObject {
         if devicePubkeyToken.isEmpty {
             devicePubkeyToken = try PeerIdentityStore.ensureDevicePublicKey()
         }
-        if config == nil {
+        if !localStorePrepared {
             let path = PeerIdentityStore.documentsDir.appendingPathComponent("rokid-peer.json")
-            guard FileManager.default.fileExists(atPath: path.path) else {
-                let incoming = PeerIdentityStore.documentsDir.appendingPathComponent("incoming-portable.v9b")
-                let query = PeerIdentityStore.documentsDir.appendingPathComponent("peer-query.json")
-                if !localStorePrepared && (
-                    FileManager.default.fileExists(atPath: incoming.path) ||
-                    FileManager.default.fileExists(atPath: query.path)
-                ) {
-                    let prior = try await office.prepare(pin: "usb-local")
-                    generation = prior?.generation ?? 0
-                    pin = "usb-local"
-                    localStorePrepared = true
-                    savedAnswerURL = PeerIdentityStore.appSupportDir
-                        .appendingPathComponent("Rokid-usb-local", isDirectory: true)
-                        .appendingPathComponent("last-answer.json")
-                    record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.6.17"])
-                } else if !localStorePrepared {
-                    status = "等待眼镜配对"
-                }
-                return
+            if FileManager.default.fileExists(atPath: path.path),
+               let c = try? JSONDecoder().decode(PeerConfig.self, from: Data(contentsOf: path)),
+               let t = try? PeerTransport(
+                   c,
+                   devicePubkeyToken: devicePubkeyToken,
+                   host: UserDefaults.standard.string(forKey: "peer.host." + c.tlsPin)
+               ) {
+                config = c
+                transport = t
+                pin = c.tlsPin
+            } else {
+                pin = "ble-" + String(devicePubkeyToken.suffix(12))
             }
-            let c = try JSONDecoder().decode(PeerConfig.self, from: Data(contentsOf: path))
-            let t = try PeerTransport(
-                c,
-                devicePubkeyToken: devicePubkeyToken,
-                host: UserDefaults.standard.string(forKey: "peer.host." + c.tlsPin)
-            )
-            let prior = try await office.prepare(pin: c.tlsPin)
+
+            let prior = try await office.prepare(pin: pin)
             generation = prior?.generation ?? 0
             localStorePrepared = true
             record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.6.17"])
-
-            config = c
-            transport = t
-            pin = c.tlsPin
 
             let saved = PeerIdentityStore.appSupportDir
                 .appendingPathComponent("Rokid-" + pin, isDirectory: true)
@@ -184,31 +181,79 @@ final class PeerModel: ObservableObject {
         startAccessory()
     }
 
-    private func synchronize(host: String?, trigger: String) async throws {
+    private func synchronize(beacon: RokidBLEEndpointBeacon?, trigger: String) async throws {
         if let operation = transfer {
-            do {
-                try await operation.value
-                if host == nil || transport?.base.host == host { return }
-            } catch {
-                if host == nil { throw error }
-            }
-            return try await synchronize(host: host, trigger: trigger)
+            try? await operation.value
+            if beacon == nil { return }
         }
         let operation = Task {
             defer { self.transfer = nil }
             try await self.prepare()
-            guard let c = self.config, let existing = self.transport else { return }
-            let candidate: PeerTransport
-            if let host, existing.base.host != host {
-                candidate = try PeerTransport(c, devicePubkeyToken: self.devicePubkeyToken, host: host)
+            let effBeacon = beacon ?? self.accessory?.latestBeacon
+
+            // 1. Primary Hotspot-Free Path: BLE L2CAP Connection-Oriented Channel
+            if let acc = self.accessory, acc.isBLEConnected, let psm = effBeacon?.l2capPSM, psm > 0 {
+                if let bGen = effBeacon?.generationId, bGen > 0, bGen <= self.generation {
+                    self.status = "蓝牙已连接 · 已同步眼镜最新画面记录"
+                    self.issue = nil
+                    return
+                }
+                let start = Date()
+                let outcome = try await acc.fetchBundleOverL2CAP(psm: psm, knownGeneration: self.generation)
+                switch outcome {
+                case .noObservations:
+                    self.status = "蓝牙已连接眼镜（戴上眼镜拍到物品后自动同步）"
+                    self.issue = nil
+                case .upToDate(let g):
+                    self.generation = max(self.generation, g)
+                    self.status = g > 0 ? "蓝牙已连接 · 已同步眼镜最新画面记录" : "蓝牙已连接眼镜（暂无新画面）"
+                    self.issue = nil
+                case .bundle(let g, let bundleData):
+                    let loaded = try await self.office.installPortableBundle(bundleData, expectedGeneration: g)
+                    self.generation = loaded.generation
+                    self.updated = Date()
+                    self.status = "蓝牙已同步眼镜最新画面记录"
+                    self.issue = nil
+                    self.record([
+                        "generation": self.generation,
+                        "transport": "ble_l2cap_x25519_portable_bundle",
+                        "ble_l2cap_psm": Int(psm),
+                        "transfer_trigger": trigger,
+                        "background_at_commit": UIApplication.shared.applicationState == .background,
+                        "bundle_bytes": bundleData.count,
+                        "hot_state_hash": loaded.hotHash,
+                        "cold_state_hash": loaded.coldHash,
+                        "transfer_and_install_seconds": Date().timeIntervalSince(start),
+                        "completed_utc": ISO8601DateFormatter().string(from: Date()),
+                        "last_sync_error": "",
+                    ])
+                }
+                return
+            }
+
+            // 2. Optional Wi-Fi / LAN Acceleration Path (only attempted if glasses advertised an active Wi-Fi IPv4)
+            let wifiHost = effBeacon?.wifiHost
+            if let c = self.config, let existing = self.transport,
+               (wifiHost != nil || self.accessory?.isBLEConnected != true) {
+                // Skip dead Wi-Fi probe when BLE is scanning and no Wi-Fi hint was announced unless user explicitly configured LAN
+                if let host = wifiHost {
+                    let candidate = (existing.base.host == host)
+                        ? existing
+                        : try PeerTransport(c, devicePubkeyToken: self.devicePubkeyToken, host: host)
+                    try await self.sync(using: candidate, trigger: trigger)
+                    self.transport = candidate
+                    UserDefaults.standard.set(host, forKey: "peer.host." + c.tlsPin)
+                    return
+                }
+            }
+
+            self.accessory?.refreshEndpointBeacon()
+            if self.generation > 0 {
+                self.status = "画面记录已就绪（蓝牙靠近眼镜自动同步）"
             } else {
-                candidate = existing
+                self.status = "正在通过蓝牙自动寻找眼镜…"
             }
-            try await self.sync(using: candidate, trigger: trigger)
-            if let host {
-                self.transport = candidate
-                UserDefaults.standard.set(host, forKey: "peer.host." + c.tlsPin)
-            }
+            self.issue = nil
         }
         transfer = operation
         try await operation.value
@@ -321,19 +366,19 @@ final class PeerModel: ObservableObject {
             }
             await processStagedFilesIfPresent()
             do {
-                try await synchronize(host: nil, trigger: "foreground")
+                try await synchronize(beacon: nil, trigger: "foreground")
             } catch {
                 if Task.isCancelled { return }
                 if generation > 0 {
-                    status = "画面记录已就绪（眼镜暂未无线连接）"
+                    status = "画面记录已就绪（蓝牙靠近眼镜自动同步）"
                 } else {
-                    status = "正在等待眼镜无线连接"
+                    status = "正在通过蓝牙自动连接眼镜…"
                     issue = error.localizedDescription
                 }
                 record(["last_sync_error": error.localizedDescription, "generation": generation])
             }
             do {
-                try await Task.sleep(nanoseconds: 3_000_000_000)
+                try await Task.sleep(nanoseconds: 4_000_000_000)
             } catch {
                 return
             }

@@ -28,10 +28,141 @@ public enum RokidRelayConstants {
     public static let httpsPort: Int = 47833
     public static let bleEndpointCharacteristicUUID = "BD96BB20-64DA-4632-96DA-3E56F53F9FD7"
     public static let bleWakeDomainPrefix = "rokid.wifi.wake.v1"
+    public static let bleL2CAPAuthDomainPrefix = "rokid.relay.ble.l2cap.v1:"
     public static let wifiBearerDomainPrefix = "rokid.relay.wifi.v1:"
     public static let devicePubkeyPrefix = "chrpk1_"
     public static let devicePubkeyTokenLength = 50
     public static let glassesCameraSource = "camera:rokid"
+    public static let bleL2CAPMaxBundleBytes = 16 * 1024 * 1024
+}
+
+public struct RokidBLEEndpointBeacon: Equatable, Sendable {
+    public let l2capPSM: UInt16
+    public let generationId: Int32
+    public let wifiHost: String?
+
+    public init(l2capPSM: UInt16, generationId: Int32, wifiHost: String?) {
+        self.l2capPSM = l2capPSM
+        self.generationId = generationId
+        self.wifiHost = wifiHost
+    }
+
+    public func encode10Bytes() -> Data {
+        var out = Data(capacity: 10)
+        out.append(UInt8((l2capPSM >> 8) & 0xFF))
+        out.append(UInt8(l2capPSM & 0xFF))
+        let uGen = UInt32(bitPattern: max(0, generationId))
+        out.append(UInt8((uGen >> 24) & 0xFF))
+        out.append(UInt8((uGen >> 16) & 0xFF))
+        out.append(UInt8((uGen >> 8) & 0xFF))
+        out.append(UInt8(uGen & 0xFF))
+        if let host = wifiHost, RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(host) {
+            let octets = host.split(separator: ".").compactMap { UInt8($0) }
+            if octets.count == 4 {
+                out.append(contentsOf: octets)
+                return out
+            }
+        }
+        out.append(contentsOf: [0, 0, 0, 0])
+        return out
+    }
+
+    public static func decode(_ data: Data) -> RokidBLEEndpointBeacon? {
+        if data.count == 10 {
+            let b = [UInt8](data)
+            let psm = (UInt16(b[0]) << 8) | UInt16(b[1])
+            let rawGen = (UInt32(b[2]) << 24) | (UInt32(b[3]) << 16) | (UInt32(b[4]) << 8) | UInt32(b[5])
+            let gen = max(0, Int32(bitPattern: rawGen))
+            let ipBytes = Array(b[6..<10])
+            var wifi: String? = nil
+            if ipBytes != [0, 0, 0, 0] {
+                let ip = ipBytes.map(String.init).joined(separator: ".")
+                if RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(ip) {
+                    wifi = ip
+                }
+            }
+            guard psm > 0 || wifi != nil else { return nil }
+            return RokidBLEEndpointBeacon(l2capPSM: psm, generationId: gen, wifiHost: wifi)
+        } else if data.count == 4 {
+            let ip = Array(data).map(String.init).joined(separator: ".")
+            guard RokidRelayCrypto.isRFC1918OrLinkLocalIPv4(ip) else { return nil }
+            return RokidBLEEndpointBeacon(l2capPSM: 0, generationId: 0, wifiHost: ip)
+        }
+        return nil
+    }
+}
+
+public enum RokidBLEL2CAPStatus: UInt8, Equatable, Sendable {
+    case noObservations = 0
+    case upToDate = 1
+    case bundleFollows = 2
+    case error = 0xFF
+}
+
+public struct RokidBLEL2CAPResponseHeader: Equatable, Sendable {
+    public let status: RokidBLEL2CAPStatus
+    public let generationId: Int32
+    public let bundleLength: Int
+    public let bundleSha256: Data
+}
+
+public enum RokidBLEL2CAPWire {
+    public static let requestFrameLength = 40
+    public static let responseHeaderLength = 48
+    public static let clientAckByte: UInt8 = 0x06
+
+    public static func deriveAuthTag28(devicePubkeyToken: String) throws -> Data {
+        let trimmed = devicePubkeyToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard RokidRelayCrypto.isValidDevicePubkeyToken(trimmed) else {
+            throw RokidRelayError.invalidArgument("Invalid Chronos device pubkey token")
+        }
+        let digest = SHA256.hash(data: Data((RokidRelayConstants.bleL2CAPAuthDomainPrefix + trimmed).utf8))
+        return Data(digest.prefix(28))
+    }
+
+    public static func buildSyncRequestFrame(devicePubkeyToken: String, knownGeneration: Int32) throws -> Data {
+        let tag = try deriveAuthTag28(devicePubkeyToken: devicePubkeyToken)
+        var frame = Data(capacity: requestFrameLength)
+        frame.append(contentsOf: [0x52, 0x4B, 0x4C, 0x32]) // "RKL2"
+        frame.append(0x01) // SYNC_IF_NEWER
+        frame.append(contentsOf: [0x00, 0x00, 0x00])
+        let uGen = UInt32(bitPattern: max(0, knownGeneration))
+        frame.append(UInt8((uGen >> 24) & 0xFF))
+        frame.append(UInt8((uGen >> 16) & 0xFF))
+        frame.append(UInt8((uGen >> 8) & 0xFF))
+        frame.append(UInt8(uGen & 0xFF))
+        frame.append(tag)
+        return frame
+    }
+
+    public static func parseResponseHeader(_ header: Data) throws -> RokidBLEL2CAPResponseHeader {
+        guard header.count == responseHeaderLength else {
+            throw RokidRelayError.verificationFailed("蓝牙同步响应头长度不完整")
+        }
+        let b = [UInt8](header)
+        guard b[0] == 0x52, b[1] == 0x4B, b[2] == 0x42, b[3] == 0x32 else { // "RKB2"
+            throw RokidRelayError.verificationFailed("蓝牙同步协议标识不匹配")
+        }
+        guard let status = RokidBLEL2CAPStatus(rawValue: b[4]), status != .error else {
+            throw RokidRelayError.verificationFailed("眼镜蓝牙同步返回错误状态")
+        }
+        let rawGen = (UInt32(b[8]) << 24) | (UInt32(b[9]) << 16) | (UInt32(b[10]) << 8) | UInt32(b[11])
+        let rawLen = (UInt32(b[12]) << 24) | (UInt32(b[13]) << 16) | (UInt32(b[14]) << 8) | UInt32(b[15])
+        let gen = Int32(bitPattern: rawGen)
+        let len = Int(rawLen)
+        guard gen >= 0, len >= 0, len <= RokidRelayConstants.bleL2CAPMaxBundleBytes else {
+            throw RokidRelayError.verificationFailed("蓝牙同步包大小超出安全上限")
+        }
+        if status == .bundleFollows && len == 0 {
+            throw RokidRelayError.verificationFailed("蓝牙同步包内容为空")
+        }
+        return RokidBLEL2CAPResponseHeader(
+            status: status,
+            generationId: gen,
+            bundleLength: len,
+            bundleSha256: Data(b[16..<48])
+        )
+    }
 }
 
 public enum RokidViewScope: String, CaseIterable, Codable, Sendable {

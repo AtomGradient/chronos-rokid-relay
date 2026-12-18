@@ -305,4 +305,45 @@ final class RokidRelayCoreTests: XCTestCase {
         let imported = try receiver.importPortableBundle(from: bundleURL, eagerRehydrateIfModelLoaded: false)
         XCTAssertEqual(imported.generationId, exported.generationId)
     }
+
+    func testBLEL2CAPHotspotFreeBeaconAndFrameCodec() throws {
+        // 1. Hotspot-free pure-BLE 10-byte beacon (wifiHost == nil -> 0.0.0.0 on wire)
+        let pureBle = RokidBLEEndpointBeacon(l2capPSM: 0x0085, generationId: 7, wifiHost: nil)
+        let encPure = pureBle.encode10Bytes()
+        XCTAssertEqual(encPure.count, 10)
+        XCTAssertEqual(RokidBLEEndpointBeacon.decode(encPure), pureBle)
+
+        // 2. Dual-path BLE L2CAP + LAN Wi-Fi 10-byte beacon
+        let lanHost = ["172", "20", "10", "2"].joined(separator: ".")
+        let dual = RokidBLEEndpointBeacon(l2capPSM: 0x0092, generationId: 12, wifiHost: lanHost)
+        XCTAssertEqual(RokidBLEEndpointBeacon.decode(dual.encode10Bytes()), dual)
+
+        // 3. Legacy 4-byte Wi-Fi-only beacon compatibility & malformed rejection
+        XCTAssertEqual(
+            RokidBLEEndpointBeacon.decode(Data([172, 20, 10, 2])),
+            RokidBLEEndpointBeacon(l2capPSM: 0, generationId: 0, wifiHost: lanHost)
+        )
+        XCTAssertNil(RokidBLEEndpointBeacon.decode(Data([8, 8, 8, 8])))
+        XCTAssertNil(RokidBLEEndpointBeacon.decode(Data(repeating: 0, count: 10)))
+
+        // 4. BLE L2CAP 40-byte request & 48-byte response header validation
+        let fixedToken = "chrpk1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        let req = try RokidBLEL2CAPWire.buildSyncRequestFrame(devicePubkeyToken: fixedToken, knownGeneration: 3)
+        XCTAssertEqual(req.count, 40)
+        XCTAssertEqual(String(decoding: req.prefix(4), as: UTF8.self), "RKL2")
+        XCTAssertEqual(req[11], 3)
+
+        var hdr = Data(repeating: 0, count: 48)
+        hdr.replaceSubrange(0..<4, with: Data("RKB2".utf8))
+        hdr[4] = RokidBLEL2CAPStatus.bundleFollows.rawValue
+        hdr[11] = 4 // generationId = 4
+        hdr[14] = 0x01; hdr[15] = 0x00 // bundleLength = 256
+        let sha = Data(repeating: 0xAB, count: 32)
+        hdr.replaceSubrange(16..<48, with: sha)
+        let parsed = try RokidBLEL2CAPWire.parseResponseHeader(hdr)
+        XCTAssertEqual(parsed.status, .bundleFollows)
+        XCTAssertEqual(parsed.generationId, 4)
+        XCTAssertEqual(parsed.bundleLength, 256)
+        XCTAssertEqual(parsed.bundleSha256, sha)
+    }
 }

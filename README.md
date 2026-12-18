@@ -47,7 +47,7 @@ Download a small Chronos model from Hugging Face (no `HF_TOKEN` needed; Mainland
 
 ## Documentation
 
-- [Hardware Deployment & Extended Guide](docs/HARDWARE-DEPLOYMENT-GUIDE.md) — cross-model bundle reload (`Qwen3.5` and `Gemma 4`), USB pairing (`./ios/pair.sh`), BLE wake and pinned-TLS hotspot sync, on-device tests, and repository layout. Point your coding agent at [`docs/HARDWARE-DEPLOYMENT-GUIDE.md`](docs/HARDWARE-DEPLOYMENT-GUIDE.md), [`Package.swift`](Package.swift), and [`android/CMakeLists.txt`](android/CMakeLists.txt) for integration details.
+- [Hardware Deployment & Extended Guide](docs/HARDWARE-DEPLOYMENT-GUIDE.md) — cross-model bundle reload (`Qwen3.5` and `Gemma 4`), USB pairing (`./ios/pair.sh`), automatic hotspot-free BLE L2CAP encrypted sync (with optional LAN Wi-Fi acceleration), on-device tests, and repository layout. Point your coding agent at [`docs/HARDWARE-DEPLOYMENT-GUIDE.md`](docs/HARDWARE-DEPLOYMENT-GUIDE.md), [`Package.swift`](Package.swift), and [`android/CMakeLists.txt`](android/CMakeLists.txt) for integration details.
 
 ## License
 

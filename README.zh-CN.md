@@ -48,7 +48,7 @@ swift test
 
 ## 扩展文档
 
-- [真机配对部署与扩展指南](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md) — 跨模型家族读取（`Qwen3.5` 与 `Gemma 4`）、双机 USB 配对（`./ios/pair.sh`）、BLE 唤醒与个人热点证书钉扎 HTTPS 同步、真机测试脚本及目录结构。使用编程 Agent 二次开发时，可让其直接阅读 [`docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md`](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md)、[`Package.swift`](Package.swift) 与 [`android/CMakeLists.txt`](android/CMakeLists.txt)。
+- [真机配对部署与扩展指南](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md) — 跨模型家族读取（`Qwen3.5` 与 `Gemma 4`）、双机 USB 配对（`./ios/pair.sh`）、免个人热点 BLE L2CAP 蓝牙自动加密同步（兼顾局域网 Wi‑Fi 加速）、真机测试脚本及目录结构。使用编程 Agent 二次开发时，可让其直接阅读 [`docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md`](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md)、[`Package.swift`](Package.swift) 与 [`android/CMakeLists.txt`](android/CMakeLists.txt)。
 
 ## 开源协议
 

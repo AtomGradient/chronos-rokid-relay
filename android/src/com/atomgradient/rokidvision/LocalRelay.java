@@ -120,6 +120,60 @@ final class LocalRelay {
         return null;
     }
 
+    static int peekHeadGeneration(Context ctx) {
+        try {
+            File manifestPath = new File(new File(ctx.getNoBackupFilesDir(), "vision-hc"), "generation_manifest.json");
+            if (!manifestPath.isFile()) return 0;
+            JSONObject head = new JSONObject(new String(Files.readAllBytes(manifestPath.toPath()), StandardCharsets.UTF_8));
+            return Math.max(0, head.optInt("generation_id", 0));
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    static CachedBundle exportOrGetCachedBundle(Context ctx) throws Exception {
+        LocalRelay inst;
+        synchronized (LocalRelay.class) {
+            inst = current;
+        }
+        if (inst != null) {
+            return inst.refreshIfNeeded();
+        }
+        String pubkey = readPairedReceiverPubkey(ctx);
+        if (pubkey == null) return null;
+        Engine.wearState();
+        File stateDir = new File(ctx.getNoBackupFilesDir(), "vision-hc");
+        File manifestPath = new File(stateDir, "generation_manifest.json");
+        if (!manifestPath.isFile()) return null;
+        File stageDir = new File(ctx.getCacheDir(), "relay-bundles");
+        if (!stageDir.isDirectory() && !stageDir.mkdirs()) return null;
+        String ownerKey = Engine.derive(Engine.masterKey(), "owner");
+        JSONObject head = new JSONObject(new String(Files.readAllBytes(manifestPath.toPath()), StandardCharsets.UTF_8));
+        int headGen = head.getInt("generation_id");
+        File outBundle = File.createTempFile("rokid_ble_gen_" + headGen + "_", ".v9b", stageDir);
+        byte[] bytes;
+        JSONObject meta;
+        try {
+            String metaJson = exportPortableBundle(stateDir.getAbsolutePath(), ownerKey, outBundle.getAbsolutePath(), pubkey);
+            meta = new JSONObject(metaJson);
+            bytes = Files.readAllBytes(outBundle.toPath());
+        } finally {
+            Files.deleteIfExists(outBundle.toPath());
+        }
+        if (bytes.length <= 0 || bytes.length > MAX_BUNDLE_BYTES) {
+            throw new IOException("portable bundle size out of range");
+        }
+        byte[] rawSha = MessageDigest.getInstance("SHA-256").digest(bytes);
+        return new CachedBundle(
+            meta.getInt("generation_id"),
+            meta.getString("hot_sha256"),
+            meta.getString("cold_sha256"),
+            sha(bytes),
+            rawSha,
+            bytes
+        );
+    }
+
     // An unpaired build continues to run 100% offline without opening a socket.
     static void enter(Context ctx) {
         final Context app = ctx.getApplicationContext();
@@ -339,14 +393,16 @@ final class LocalRelay {
         if (bytes.length <= 0 || bytes.length > MAX_BUNDLE_BYTES) {
             throw new IOException("portable bundle size out of range");
         }
+        byte[] rawSha = MessageDigest.getInstance("SHA-256").digest(bytes);
         cached = new CachedBundle(
             meta.getInt("generation_id"),
             meta.getString("hot_sha256"),
             meta.getString("cold_sha256"),
             sha(bytes),
+            rawSha,
             bytes
         );
-        Log.i(TAG, "wifi_portable_bundle_generation=" + cached.generation + " bytes=" + bytes.length);
+        Log.i(TAG, "portable_bundle_generation=" + cached.generation + " bytes=" + bytes.length);
         return cached;
     }
 
@@ -360,18 +416,20 @@ final class LocalRelay {
         out.flush();
     }
 
-    private static final class CachedBundle {
+    static final class CachedBundle {
         final int generation;
         final String hotSha256;
         final String coldSha256;
         final String bundleSha256;
+        final byte[] bundleSha256Raw;
         final byte[] bundleBytes;
 
-        CachedBundle(int generation, String hotSha256, String coldSha256, String bundleSha256, byte[] bundleBytes) {
+        CachedBundle(int generation, String hotSha256, String coldSha256, String bundleSha256, byte[] bundleSha256Raw, byte[] bundleBytes) {
             this.generation = generation;
             this.hotSha256 = hotSha256;
             this.coldSha256 = coldSha256;
             this.bundleSha256 = bundleSha256;
+            this.bundleSha256Raw = bundleSha256Raw;
             this.bundleBytes = bundleBytes;
         }
     }
