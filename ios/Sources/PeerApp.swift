@@ -290,7 +290,12 @@ final class PeerModel: ObservableObject {
 
     func run() async {
         while !Task.isCancelled {
-            try? await prepare()
+            do {
+                try await prepare()
+            } catch {
+                issue = error.localizedDescription
+                record(["prepare_error": error.localizedDescription])
+            }
             await processStagedFilesIfPresent()
             do {
                 try await synchronize(host: nil, trigger: "foreground")

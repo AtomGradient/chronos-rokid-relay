@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import ChronosInferKit
 import ChronosKit
 import ChronosLearnKit
@@ -72,9 +77,28 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
         if let ks = keystoreDirURL {
             try fm.createDirectory(at: ks, withIntermediateDirectories: true)
+            setenv("CHRONOS_KEYSTORE_DIR", ks.path, 1)
         }
         if ChronosMemory.hasPersistedGeneration(in: stateDirURL.path) {
-            try restoreMetadataWithoutLoadingLLM()
+            let hasVaultIndex = fm.fileExists(atPath: stateDirURL.appendingPathComponent("vault.json").path)
+            do {
+                try restoreMetadataWithoutLoadingLLM()
+            } catch let err as NSError where err.code == -403 && !hasVaultIndex {
+                // Pre-Portable-Bundle unindexed raw state copy (no vault.json): preserve in a sidecar backup
+                // directory so the receiver engine initializes cleanly and can import X25519 Portable Bundles.
+                let backupURL = stateDirURL.deletingLastPathComponent()
+                    .appendingPathComponent(stateDirURL.lastPathComponent + ".legacy_unindexed_bak", isDirectory: true)
+                if !fm.fileExists(atPath: backupURL.path) {
+                    try? fm.moveItem(at: stateDirURL, to: backupURL)
+                } else {
+                    try? fm.removeItem(at: stateDirURL)
+                }
+                try fm.createDirectory(at: stateDirURL, withIntermediateDirectories: true)
+                wireGeneration = 0
+                wireHotSha256 = ""
+                wireColdSha256 = ""
+                needsPlaneA2Rehydration = false
+            }
         }
     }
 
@@ -105,11 +129,19 @@ public final class RelayReceiverEngine: @unchecked Sendable {
 
     /// Gets or creates this receiver's sovereign `chrpk1_<43-char-base64url>` X25519 public key token.
     public func devicePublicKey() throws -> String {
-        try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
+        if let ks = keystoreDirURL {
+            try FileManager.default.createDirectory(at: ks, withIntermediateDirectories: true)
+            setenv("CHRONOS_KEYSTORE_DIR", ks.path, 1)
+        }
+        return try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
     }
 
     public static func devicePublicKey(keystoreDirURL: URL? = nil) throws -> String {
-        try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
+        if let ks = keystoreDirURL {
+            try FileManager.default.createDirectory(at: ks, withIntermediateDirectories: true)
+            setenv("CHRONOS_KEYSTORE_DIR", ks.path, 1)
+        }
+        return try ChronosBrain.devicePublicKey(keystoreDir: keystoreDirURL)
     }
 
     /// Imports an X25519-wrapped Portable Bundle from Rokid Glasses into `stateDirURL`.

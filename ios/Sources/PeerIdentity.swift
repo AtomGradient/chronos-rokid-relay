@@ -2,6 +2,7 @@
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 
 #if os(iOS)
+import Darwin
 #if canImport(RokidRelayCore)
 import RokidRelayCore
 #endif
@@ -46,6 +47,7 @@ enum PeerIdentityStore {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try ksDir.setResourceValues(values)
+        setenv("CHRONOS_KEYSTORE_DIR", ksDir.path, 1)
 
         let token = try RelayReceiverEngine.devicePublicKey(keystoreDirURL: ksDir)
         guard RokidRelayCrypto.isValidDevicePubkeyToken(token) else {

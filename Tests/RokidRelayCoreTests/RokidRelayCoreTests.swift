@@ -248,4 +248,47 @@ final class RokidRelayCoreTests: XCTestCase {
         XCTAssertEqual(reopened.currentDigests.hotSha256, r2.hotSha256)
         XCTAssertTrue((try reopened.introspectJSON()).contains("Titanium thermos"))
     }
+
+    func testKeystoreEnvBindingAndLegacyUnindexedStateQuarantine() throws {
+        let fm = FileManager.default
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("rokid_relay_test_unindexed_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        let legacyState = tmp.appendingPathComponent("Rokid-legacy", isDirectory: true)
+        let iphoneKS = tmp.appendingPathComponent("ChronosKeystore", isDirectory: true)
+        try fm.createDirectory(at: legacyState, withIntermediateDirectories: true)
+
+        // Simulate a pre-vault.json raw state directory created with a device-specific key not in iphoneKS
+        do {
+            let oldKey = RokidRelayCrypto.generateRandomHex(byteCount: 32)
+            let rawSess = try ChronosLearnSession(ownerKey: oldKey, tier: .max, stateDir: legacyState.path)
+            defer { rawSess.close() }
+            _ = try rawSess.saveGeneration(stateDir: legacyState.path, generationId: 7)
+        }
+        XCTAssertFalse(fm.fileExists(atPath: legacyState.appendingPathComponent("vault.json").path))
+        XCTAssertTrue(fm.fileExists(atPath: legacyState.appendingPathComponent("generation_manifest.json").path))
+
+        // Opening RelayReceiverEngine with iphoneKS must quarantine the legacy unindexed state to .legacy_unindexed_bak,
+        // bind CHRONOS_KEYSTORE_DIR to iphoneKS, and allow a fresh X25519 Portable Bundle import to succeed cleanly.
+        let receiver = try RelayReceiverEngine(stateDirURL: legacyState, keystoreDirURL: iphoneKS)
+        defer { receiver.close() }
+        XCTAssertEqual(receiver.currentGeneration, 0)
+        let envVal = ProcessInfo.processInfo.environment["CHRONOS_KEYSTORE_DIR"]
+        XCTAssertEqual(envVal, iphoneKS.path)
+        let backupDir = tmp.appendingPathComponent("Rokid-legacy.legacy_unindexed_bak", isDirectory: true)
+        XCTAssertTrue(fm.fileExists(atPath: backupDir.appendingPathComponent("generation_manifest.json").path))
+
+        let iphonePub = try receiver.devicePublicKey()
+        let glassesDir = tmp.appendingPathComponent("glasses_hc", isDirectory: true)
+        let bundleURL = tmp.appendingPathComponent("fresh.v9b")
+        let exported = try GlassesSpatialSimulator.captureAndExportPortableBundle(
+            glassesStateDir: glassesDir,
+            bundleOutURL: bundleURL,
+            recipientDevicePubkey: iphonePub
+        )
+        let imported = try receiver.importPortableBundle(from: bundleURL, eagerRehydrateIfModelLoaded: false)
+        XCTAssertEqual(imported.generationId, exported.generationId)
+    }
 }
