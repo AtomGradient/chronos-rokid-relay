@@ -36,7 +36,7 @@ final class PeerModel: ObservableObject {
     private var config: PeerConfig?
     private var pin = ""
     private var localStorePrepared = false
-    private var metrics: [String: Any] = ["chronos_kit_version": "0.6.17"]
+    private var metrics: [String: Any] = ["chronos_kit_version": "0.7.0"]
     private let receiptURL = PeerIdentityStore.documentsDir.appendingPathComponent("peer-metrics.json")
     private var savedAnswerURL: URL?
 
@@ -158,7 +158,7 @@ final class PeerModel: ObservableObject {
             let prior = try await office.prepare(pin: pin)
             generation = prior?.generation ?? 0
             localStorePrepared = true
-            record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.6.17"])
+            record(["restored_on_launch_generation": generation, "chronos_kit_version": "0.7.0"])
 
             let saved = PeerIdentityStore.appSupportDir
                 .appendingPathComponent("Rokid-" + pin, isDirectory: true)
@@ -274,7 +274,7 @@ final class PeerModel: ObservableObject {
                 status = "已同步眼镜最新画面记录"
                 issue = nil
                 record([
-                    "chronos_kit_version": "0.6.17",
+                    "chronos_kit_version": "0.7.0",
                     "generation": loaded.generation,
                     "transport": "usb_x25519_portable_bundle",
                     "transfer_trigger": "staged_file",
@@ -312,7 +312,7 @@ final class PeerModel: ObservableObject {
                 question = qReq.question
                 await ask(qReq.question)
                 let outReceipt = StagedPeerAnswerReceipt(
-                    version: "0.6.17",
+                    version: "0.7.0",
                     request_id: qReq.request_id,
                     generation: answerGeneration > 0 ? answerGeneration : generation,
                     question: qReq.question,

@@ -29,10 +29,12 @@ import urllib.request
 HF_BASE_URL = "https://huggingface.co/AtomGradient"
 HF_BASE = HF_BASE_URL
 MODELSCOPE_BASE_URL = "https://modelscope.cn/models/AtomGradIent"
-DEFAULT_RELEASE_BASE = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.6.17"
+DEFAULT_RELEASE_BASE = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.7.0"
 V9EK_URL = f"{DEFAULT_RELEASE_BASE}/chronos_epistemic_fast_kernel.v9ek"
 V9EK_FILENAME = "chronos_epistemic_fast_kernel.v9ek"
-V9EK_SHA256 = "898a4fb3b4e81f5f889a4005ff70ef16b0b1278b895ebaca5cfac952b81dab22"
+EXPECTED_V9EK_BYTES = 1733912
+EXPECTED_V9EK_SHA256 = "b5df2e663a0bc0be5952cfc28a9c7ed97b693e4a79e329679174074bd1ccb2da"
+V9EK_SHA256 = EXPECTED_V9EK_SHA256
 V9EK_MAGIC = b"V9EK"
 
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?$")
@@ -98,7 +100,7 @@ def download_url(url: str, dst: Path) -> None:
     if dst.is_symlink():
         dst.unlink()
     tmp = dst.with_name(f".{dst.name}.tmp.{os.getpid()}")
-    req = urllib.request.Request(url, headers={"User-Agent": "chronos-rokid-relay-fetcher/0.6.17"})
+    req = urllib.request.Request(url, headers={"User-Agent": "chronos-rokid-relay-fetcher/0.7.0"})
     with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
         shutil.copyfileobj(resp, out)
     os.replace(tmp, dst)
@@ -108,12 +110,12 @@ def is_valid_v9ek_file(path: Path) -> bool:
     if not path.is_file() or path.is_symlink():
         return False
     try:
-        if path.stat().st_size < 1024:
+        if path.stat().st_size != EXPECTED_V9EK_BYTES:
             return False
         with path.open("rb") as fh:
             if fh.read(4) != V9EK_MAGIC:
                 return False
-        return sha256_file(path) == V9EK_SHA256
+        return sha256_file(path) == EXPECTED_V9EK_SHA256
     except OSError:
         return False
 
@@ -302,7 +304,7 @@ def fetch_model(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Anonymous Chronos v0.6.17 model fetcher")
+    ap = argparse.ArgumentParser(description="Anonymous Chronos v0.7.0 model fetcher")
     ap.add_argument("--model", action="append", required=True, help="Model ID or slug (repeatable)")
     ap.add_argument("--cache-dir", default=str(Path.home() / ".cache" / "chronos" / "models"))
     ap.add_argument(

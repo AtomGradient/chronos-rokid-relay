@@ -23,7 +23,7 @@ public struct RelayImportReport: Sendable, Equatable {
 
 /// Cross-platform (`iOS 18+` & `macOS 14+`) Sovereign Portable Bundle Receiver & Spatial Q&A Engine.
 ///
-/// Powered 100% by public `ChronosKit v0.6.17` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
+/// Powered 100% by public `ChronosKit v0.7.0` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
 /// - Provisions a zero-raw-key `chrpk1_<43-char-base64url>` X25519 device identity;
 /// - Imports X25519+AEAD Portable Bundles exported by Rokid Glasses (`chronos_learn_export_portable_bundle`);
 /// - Performs lazy Lightweight Wearable Capture -> Semantic Memory Indexing (`replayReembed` via `.v9rk` + `captureDualHidden`)

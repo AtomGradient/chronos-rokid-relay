@@ -13,7 +13,7 @@ struct LoadedGeneration: Equatable {
     let coldHash: String
 }
 
-/// Pure `ChronosKit v0.6.17` iPhone companion memory actor.
+/// Pure `ChronosKit v0.7.0` iPhone companion memory actor.
 ///
 /// Wraps `RelayReceiverEngine` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`)
 /// with zero private C/C++ headers, storing On-Device Encrypted Memory generations under iOS `ApplicationSupport`
