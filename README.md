@@ -1,6 +1,6 @@
 # Chronos Rokid Relay
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) · [![License: MITNC-1.1 + No Claude](https://img.shields.io/badge/License-MITNC--1.1%20%2B%20No%20Claude-red.svg)](LICENSE)
 
 A cross-device spatial memory sample for Rokid Glass3 (Android `arm64-v8a`) and iPhone or Mac, built on [Chronos SDK 0.7.0](https://github.com/AtomGradient/chronos-kit). The glasses detect nearby objects in memory without running a language model and export an encrypted bundle to a paired iPhone or Mac, which answers questions such as "where did I leave my keys?" locally on-device.
 
@@ -51,4 +51,4 @@ Download a small Chronos model from Hugging Face (no `HF_TOKEN` needed; Mainland
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+[MIT + No Capture & No Claude License (`MITNC-1.1` + No-Anthropic Addendum)](LICENSE) — Source-Available (Not OSI Open Source). Free for personal and commercial use by everyone except Excluded Parties (explicitly prohibiting **Anthropic, PBC**, **Claude**, **Claude Code**, **ClaudeBot**, and any AI lab practicing asymmetric research restriction or VIP gating).

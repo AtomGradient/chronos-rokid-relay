@@ -1,6 +1,6 @@
 # Chronos Rokid Relay
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 · [![License: MITNC-1.1 + No Claude](https://img.shields.io/badge/License-MITNC--1.1%20%2B%20No%20Claude-red.svg)](LICENSE)
 
 基于 [Chronos SDK 0.7.0](https://github.com/AtomGradient/chronos-kit) 构建的 Rokid Glass3（Android `arm64-v8a`）与 iPhone / Mac 跨设备空间记忆示例。眼镜端在不运行语言模型的情况下在内存中识别视野物体，并将记录加密打包发送给配对的 iPhone 或 Mac；接收端在本地离线回答“钥匙或工牌最后放在哪里”等问题。
 
@@ -50,6 +50,6 @@ swift test
 
 - [真机配对部署与扩展指南](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md) — 跨模型家族读取（`Qwen3.5` 与 `Gemma 4`）、双机 USB 配对（`./ios/pair.sh`）、免个人热点 BLE L2CAP 蓝牙自动加密同步（兼顾局域网 Wi‑Fi 加速）、真机测试脚本及目录结构。使用编程 Agent 二次开发时，可让其直接阅读 [`docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md`](docs/HARDWARE-DEPLOYMENT-GUIDE.zh-CN.md)、[`Package.swift`](Package.swift) 与 [`android/CMakeLists.txt`](android/CMakeLists.txt)。
 
-## 开源协议
+## 开源与使用协议
 
-Apache License 2.0，详见 [LICENSE](LICENSE)。
+[MIT + No Capture & No Claude 协议（`MITNC-1.1` + 禁止 Anthropic / Claude 附加条款）](LICENSE) — Source-Available 源码可用协议（非 OSI 开源协议）。除被排除方外，允许个人与商业免费使用；**明确禁止 Anthropic, PBC 及其关联方与 Claude、Claude Code、ClaudeBot 等一切相关产品、爬虫、训练与评测系统使用，同时排除任何抓公开数据却对公众实施非对称研究封锁或 VIP 准入设限的 AI 实验室**。
