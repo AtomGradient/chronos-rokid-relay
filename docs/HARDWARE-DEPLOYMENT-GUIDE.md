@@ -17,7 +17,7 @@ A memory bundle exported by the glasses is independent of the language model use
 
 ## How the Physical Device Relay Works
 
-1. **On-glasses capture (`android/`)**: Rokid `CameraShareHelper` delivers `640x480` NV21 frames in RAM. A 4-thread CPU `ncnn` `YOLO11n` (or `YOLO11m`) detector identifies objects in the current field of view and writes structured observations to `libchronos_learn.so` (`0.7.0`), encrypted with an `AndroidKeyStore`-backed key. Raw camera frames are never written to disk or transmitted.
+1. **On-glasses capture (`android/`)**: Rokid `CameraShareHelper` delivers `640x480` NV21 frames in RAM. A 4-thread CPU `ncnn` `YOLO11n` (or `YOLO11m`) detector identifies objects in the current field of view and writes structured observations to `libchronos_learn.so` (`0.8.0`), encrypted with an `AndroidKeyStore`-backed key. Raw camera frames are never written to disk or transmitted.
 2. **Public-key pairing (`ios/pair.sh`)**: On first launch, `RokidPeer.app` generates an X25519 keypair in the iOS Keychain/App Support store and writes only its public token (`chrpk1_<43-char-base64url>`) to `Documents/receiver.chrpk`. The USB pairing script embeds that public token into the glasses APK (`assets/rokid-iphone.chrpk`) and writes the glasses' hardware ECDSA TLS certificate SHA-256 fingerprint into iPhone `Documents/rokid-peer.json`.
 3. **BLE wake + pinned-TLS local sync**: When a new memory generation is saved, the glasses' `PeerSyncService` advertises a 4-byte private LAN/hotspot IPv4 address over BLE GATT (carrying no memory payload over BLE). The iPhone connects over local HTTPS (port `47833`, RFC1918 local network only, certificate-pinned with an HMAC `Bearer` token), downloads the encrypted portable bundle, imports it with `ChronosBrain.importBundle`, and answers spatial questions offline on Apple Metal.
 
@@ -93,7 +93,7 @@ For USB or offline bundle transfer without Wi-Fi, copy the exported X25519 bundl
 
 ## Repository Layout
 
-- `Package.swift` — SwiftPM manifest depending on `AtomGradient/chronos-kit` (`0.7.0`).
+- `Package.swift` — SwiftPM manifest depending on `AtomGradient/chronos-kit` (`0.8.0`).
 - `project.yml` — optional XcodeGen specification for opening `RokidPeer` in Xcode.
 - `Sources/RokidRelayCore/` — portable bundle protocol helpers, wearable spatial simulator, and `ChronosBrain` receiver engine.
 - `Sources/RokidRelayCLI/` — CLI driver for the glasses-free relay simulation and bundle inspection commands.

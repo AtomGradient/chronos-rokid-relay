@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 """Anonymous Hugging Face / ModelScope model fetch helper with verified local shard hard-linking (`os.link`).
 
@@ -29,7 +29,7 @@ import urllib.request
 HF_BASE_URL = "https://huggingface.co/AtomGradient"
 HF_BASE = HF_BASE_URL
 MODELSCOPE_BASE_URL = "https://modelscope.cn/models/AtomGradIent"
-DEFAULT_RELEASE_BASE = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.7.0"
+DEFAULT_RELEASE_BASE = "https://github.com/AtomGradient/chronos-kit/releases/download/v0.8.0"
 V9EK_URL = f"{DEFAULT_RELEASE_BASE}/chronos_epistemic_fast_kernel.v9ek"
 V9EK_FILENAME = "chronos_epistemic_fast_kernel.v9ek"
 EXPECTED_V9EK_BYTES = 1733912
@@ -100,7 +100,7 @@ def download_url(url: str, dst: Path) -> None:
     if dst.is_symlink():
         dst.unlink()
     tmp = dst.with_name(f".{dst.name}.tmp.{os.getpid()}")
-    req = urllib.request.Request(url, headers={"User-Agent": "chronos-rokid-relay-fetcher/0.7.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "chronos-rokid-relay-fetcher/0.8.0"})
     with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
         shutil.copyfileobj(resp, out)
     os.replace(tmp, dst)
@@ -254,7 +254,7 @@ def fetch_model(
             print(f"  [hit]  {rel_name} (SHA-256 verified)")
             continue
 
-        is_large_weight = rel_name.endswith(".safetensors") or rel_name.endswith(".bin")
+        is_large_weight = rel_name.endswith((".safetensors", ".bin", ".v9rk", ".v9pp"))
         donor = (
             find_local_matching_shard(
                 weight_donor_roots,
@@ -300,11 +300,13 @@ def fetch_model(
             os.link(v9ek_dst, model_v9ek)
         except OSError:
             shutil.copy2(v9ek_dst, model_v9ek)
-    print(f"[ready] {slug} staged at {dest_dir} (v9ek={model_v9ek.stat().st_size} B)")
+    model_v9pp = dest_dir / "chronos_polarity_port.v9pp"
+    v9pp_note = f", v9pp={model_v9pp.stat().st_size} B" if model_v9pp.is_file() else ""
+    print(f"[ready] {slug} staged at {dest_dir} (v9ek={model_v9ek.stat().st_size} B{v9pp_note})")
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Anonymous Chronos v0.7.0 model fetcher")
+    ap = argparse.ArgumentParser(description="Anonymous Chronos v0.8.0 model fetcher")
     ap.add_argument("--model", action="append", required=True, help="Model ID or slug (repeatable)")
     ap.add_argument("--cache-dir", default=str(Path.home() / ".cache" / "chronos" / "models"))
     ap.add_argument(

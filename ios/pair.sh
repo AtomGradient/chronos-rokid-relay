@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # USB zero-raw-key pairing script between a physical Rokid Glass3 (`ANDROID_SERIAL`)

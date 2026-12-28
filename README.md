@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md) · [![License: MITNC-1.1 + No Claude](https://img.shields.io/badge/License-MITNC--1.1%20%2B%20No%20Claude-red.svg)](LICENSE)
 
-A cross-device spatial memory sample for Rokid Glass3 (Android `arm64-v8a`) and iPhone or Mac, built on [Chronos SDK 0.7.0](https://github.com/AtomGradient/chronos-kit). The glasses detect nearby objects in memory without running a language model and export an encrypted bundle to a paired iPhone or Mac, which answers questions such as "where did I leave my keys?" locally on-device.
+A cross-device spatial memory sample for Rokid Glass3 (Android `arm64-v8a`) and iPhone or Mac, built on [Chronos SDK 0.8.0](https://github.com/AtomGradient/chronos-kit). The glasses detect nearby objects in memory without running a language model and export an encrypted bundle to a paired iPhone or Mac, which answers questions such as "where did I leave my keys?" locally on-device.
 
 ## Live Hardware Relay
 
@@ -38,10 +38,10 @@ Download a small Chronos model from Hugging Face (no `HF_TOKEN` needed; Mainland
 ## Build Mobile Apps
 
 ```bash
-# Build rokid-vision.apk (Android arm64-v8a, links Chronos Android SDK 0.7.0)
+# Build rokid-vision.apk (Android arm64-v8a, links Chronos Android SDK 0.8.0)
 ./android/build.sh
 
-# Build RokidPeer.app (iOS 18.0 arm64, links ChronosKit 0.7.0 via SwiftPM)
+# Build RokidPeer.app (iOS 18.0 arm64, links ChronosKit 0.8.0 via SwiftPM)
 ./ios/build_ios.sh
 ```
 

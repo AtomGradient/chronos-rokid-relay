@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # One-click glasses-free cross-device encrypted Portable Bundle relay simulation:
-#   1. Anonymously fetches the specified Chronos v0.7.0 LLM + `.v9rk` + `.v9ek`
+#   1. Anonymously fetches the specified Chronos v0.8.0 LLM + `.v9rk` + `.v9ek` (+ optional `.v9pp`)
 #      (automatically reusing verified local `.safetensors` shards via `os.link`).
 #   2. Runs the 5-Act Lightweight Wearable Capture -> X25519 Portable Bundle -> Apple Metal Semantic Memory Indexing
 #      spatial memory relay & No personal memory used (Privacy Protected) verification strictly single-process serial.

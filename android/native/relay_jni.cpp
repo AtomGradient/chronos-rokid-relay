@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 //
 // Zero-raw-key device-to-device Portable Bundle relay JNI bridge.
-// 100% bound to the public `chronos_learn.h` C ABI (`chronos-sdk-v0.7.0-android-arm64-v8a.tar.gz`):
+// 100% bound to the public `chronos_learn.h` C ABI (`chronos-sdk-v0.8.0-android-arm64-v8a.tar.gz`):
 //   - `chronos_learn_device_get_or_create_pubkey` (`chrpk1_<43-char-base64url>`)
 //   - `chronos_learn_export_portable_bundle` (`device_x25519_v1`)
 //   - `chronos_learn_import_portable_bundle`

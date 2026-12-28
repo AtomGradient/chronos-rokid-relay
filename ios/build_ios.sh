@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 # Copyright (c) 2026 AtomGradient. All rights reserved.
 #
 # Builds the RokidPeer iOS 18.0+ companion app (`arm64-apple-ios18.0`) against public SwiftPM
-# `https://github.com/AtomGradient/chronos-kit.git` (`0.7.0`).
+# `https://github.com/AtomGradient/chronos-kit.git` (`0.8.0`).
 #
 # Uses `xcrun --sdk iphoneos` + SwiftPM cross-compilation directly against the `ios-arm64` slices
 # of `ChronosLearnKit.xcframework` and `ChronosInferKit.xcframework` (works cleanly on headless CI
@@ -23,7 +23,16 @@ SPM_SCRATCH="$OUT/spm"
 IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 mkdir -p "$OUT"
 
+SWIFT_BUILD_FLAGS=()
+if swift build --help 2>&1 | grep -q -- '--build-system'; then
+    SWIFT_BUILD_FLAGS+=(--build-system native)
+fi
+if [[ -n "${CHRONOS_SPM_CACHE_PATH:-}" ]]; then
+    SWIFT_BUILD_FLAGS+=(--cache-path "$CHRONOS_SPM_CACHE_PATH")
+fi
+
 swift build \
+    "${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}" \
     --package-path "$ROOT" \
     --scratch-path "$SPM_SCRATCH" \
     -c release \
@@ -35,6 +44,7 @@ swift build \
     --product RokidPeer
 
 BIN_DIR="$(swift build \
+    "${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}" \
     --package-path "$ROOT" \
     --scratch-path "$SPM_SCRATCH" \
     -c release \

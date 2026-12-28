@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1-NoClaude
 // Copyright (c) 2026 AtomGradient. All rights reserved.
 
 #if canImport(Darwin)
@@ -23,7 +23,7 @@ public struct RelayImportReport: Sendable, Equatable {
 
 /// Cross-platform (`iOS 18+` & `macOS 14+`) Sovereign Portable Bundle Receiver & Spatial Q&A Engine.
 ///
-/// Powered 100% by public `ChronosKit v0.7.0` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
+/// Powered 100% by public `ChronosKit v0.8.0` (`ChronosBrain` + `ChronosLearnSession` + `ChronosInferSession`):
 /// - Provisions a zero-raw-key `chrpk1_<43-char-base64url>` X25519 device identity;
 /// - Imports X25519+AEAD Portable Bundles exported by Rokid Glasses (`chronos_learn_export_portable_bundle`);
 /// - Performs lazy Lightweight Wearable Capture -> Semantic Memory Indexing (`replayReembed` via `.v9rk` + `captureDualHidden`)
@@ -556,6 +556,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         let modelDir: String
         let v9rkPath: String?
         let v9ekPath: String?
+        let v9ppPath: String?
     }
 
     private func resolveLocalOrPretrainedModel() throws -> ResolvedModelPaths {
@@ -598,6 +599,8 @@ public final class RelayReceiverEngine: @unchecked Sendable {
             let realDir = dir.resolvingSymlinksInPath()
             let v9rkURL = dir.appendingPathComponent(ChronosModelLoader.defaultV9rkFilename)
             let v9rk = fm.fileExists(atPath: v9rkURL.path) ? v9rkURL.resolvingSymlinksInPath().path : nil
+            let v9ppURL = dir.appendingPathComponent(ChronosModelLoader.defaultV9ppFilename)
+            let v9pp = fm.fileExists(atPath: v9ppURL.path) ? v9ppURL.resolvingSymlinksInPath().path : nil
 
             var v9ek: String? = nil
             for ekCand in [
@@ -607,7 +610,7 @@ public final class RelayReceiverEngine: @unchecked Sendable {
                 v9ek = ekCand.resolvingSymlinksInPath().path
                 break
             }
-            return ResolvedModelPaths(modelDir: realDir.path, v9rkPath: v9rk, v9ekPath: v9ek)
+            return ResolvedModelPaths(modelDir: realDir.path, v9rkPath: v9rk, v9ekPath: v9ek, v9ppPath: v9pp)
         }
 
         let resolved = try ChronosModelLoader.resolvePretrained(
@@ -618,7 +621,8 @@ public final class RelayReceiverEngine: @unchecked Sendable {
         return ResolvedModelPaths(
             modelDir: resolved.weightsPath,
             v9rkPath: resolved.v9rkPath,
-            v9ekPath: resolved.v9ekPath
+            v9ekPath: resolved.v9ekPath,
+            v9ppPath: resolved.v9ppPath
         )
     }
 

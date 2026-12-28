@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AtomGradient/chronos-kit.git",
       "state" : {
-        "revision" : "125ff6dc6d80e1eb4ba6fe4f591562d988f48a32",
-        "version" : "0.7.0"
+        "revision" : "26b3ba61323051c31dbd5bdedede4197b6ad0b1d",
+        "version" : "0.8.0"
       }
     }
   ],
